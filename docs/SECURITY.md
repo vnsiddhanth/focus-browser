@@ -1,5 +1,8 @@
 # Security
 
+> **Electron build status (2026-11-12):** All tabs run with `sandbox: true`, `contextIsolation: true` and `nodeIntegration: false`. The preload exposes the API only to `focus://app` pages. Every IPC handler checks the sender is the main frame of an internal page and validates its arguments. Internal pages are served with a strict CSP and `frame-ancestors 'none'`. Web pages can't navigate or frame `focus://` URLs. The e2e test verifies that web pages see no `focusApi`. **Known gaps:** no Safe Browsing. Electron must be updated with each Electron security release. Builds are unsigned until a code-signing certificate is obtained.
+
+
 **Status:** principles approved; audit happens in M9.
 
 ## Non-negotiables

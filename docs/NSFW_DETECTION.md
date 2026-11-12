@@ -1,5 +1,8 @@
 # NSFW and Adult-Content Detection
 
+> **Electron build status (2026-11-12):** Layers L1 (local domain list) and L2 (RTA adult self-label, explicit titles) plus SafeSearch enforcement are implemented and verified in the end-to-end test. **L3 image detection and L4 video sampling are not implemented**; the Content safety page says so. See DECISIONS.md ADR-004.
+
+
 **Status:** design approved; implemented in M7. **No detection exists yet.** No claims of effectiveness may be made until the evaluation in §5 has been run and published here.
 
 ## 1. Layers

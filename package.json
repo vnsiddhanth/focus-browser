@@ -1,0 +1,64 @@
+{
+    "name":  "focus-browser",
+    "productName":  "Focus Browser",
+    "version":  "0.1.0",
+    "description":  "A privacy-first desktop browser for focus, screen time and content safety.",
+    "private":  true,
+    "main":  "dist/main/index.js",
+    "scripts":  {
+                    "build:main":  "node scripts/build-main.mjs",
+                    "build:renderer":  "vite build",
+                    "build":  "npm run typecheck \u0026\u0026 npm run build:main \u0026\u0026 npm run build:renderer",
+                    "start":  "npm run build \u0026\u0026 electron .",
+                    "dev":  "npm run build:main \u0026\u0026 npm run build:renderer \u0026\u0026 electron .",
+                    "typecheck":  "tsc --noEmit -p tsconfig.json",
+                    "test":  "vitest run",
+                    "dist":  "npm run build \u0026\u0026 electron-builder --win nsis",
+                    "e2e":  "npm run build \u0026\u0026 node scripts/e2e.mjs"
+                },
+    "devDependencies":  {
+                            "@types/node":  "26.6.6",
+                            "@types/react":  "19.3.0",
+                            "@types/react-dom":  "19.3.0",
+                            "@vitejs/plugin-react":  "6.3.0",
+                            "electron":  "45.3.1",
+                            "electron-builder":  "26.18.0",
+                            "esbuild":  "0.28.2",
+                            "react":  "19.3.1",
+                            "react-dom":  "19.3.1",
+                            "recharts":  "3.10.1",
+                            "typescript":  "7.0.2",
+                            "vite":  "8.3.8",
+                            "vitest":  "5.1.0"
+                        },
+    "build":  {
+                  "appId":  "app.focusbrowser.desktop",
+                  "productName":  "Focus Browser",
+                  "directories":  {
+                                      "output":  "release"
+                                  },
+                  "files":  [
+                                "dist/**/*",
+                                "package.json"
+                            ],
+                  "asar":  true,
+                  "win":  {
+                              "target":  [
+                                             "nsis"
+                                         ]
+                          },
+                  "nsis":  {
+                               "oneClick":  false,
+                               "perMachine":  false,
+                               "allowToChangeInstallationDirectory":  true
+                           }
+              },
+    "allowScripts":  {
+                         "esbuild@0.28.2":  true,
+                         "electron-winstaller@5.4.0":  true
+                     },
+    "dependencies":  {
+                         "tldts":  "7.4.28"
+                     },
+    "author":  "Focus Browser"
+}

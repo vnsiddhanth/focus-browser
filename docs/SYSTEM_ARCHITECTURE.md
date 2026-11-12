@@ -1,47 +1,50 @@
-# System Architecture
+# System Architecture (Electron build)
 
-**Status:** design approved; not implemented.
+**Status:** implemented (see DECISIONS.md ADR-001). The Chromium-native architecture is in TECHNICAL_ASSESSMENT.md and `chromium-native/`.
 
-## Layering
+## Processes
 
 ```
-+-------------------------------------------------------------+
-|  WebUI (TS + Lit): chrome://focus, -schedules, -safety, ...  |  renderer (WebUI process)
-+-------------------------- Mojo -----------------------------+
-|  //focus/browser  (browser process, per-profile KeyedServices)|
-|   FocusDatabase      ClassificationService   RuleEngine       |
-|   ActivityTracker    LimitsService           FocusSessionSvc  |
-|   SafetyCoordinator  FocusNotificationSvc    FocusNavThrottle |
-+-------------------------------------------------------------+
-|  //chrome  (unchanged except for registered hooks)           |
-|  //content //net //sql //ui //components                     |
-+-------------------------------------------------------------+
-   ^ Mojo                                   ^ Mojo
- renderer: focus::SafetyFrameObserver      utility: focus SafetyService (TFLite, sandboxed)
+Main process (Node 24, src/main)
+  FocusApp ── FocusDb (node:sqlite) ── Settings ── Classifier ── UsageStore
+     │         ActivityTracker ── FocusService ── Notifier
+     │         session.webRequest enforcement (normal + private session)
+     │         focus:// protocol (serves dist/renderer, strict CSP)
+     ├── FocusWindow (BaseWindow)
+     │     ├── toolbar WebContentsView  (focus://app/chrome.html, default session)
+     │     └── tab WebContentsViews     (sandboxed; normal or in-memory private session)
+     └── IPC (src/main/ipc.ts): every handler checks sender origin and validates arguments
+Renderers (sandboxed, contextIsolation, no Node)
+  focus://app/chrome.html   toolbar + tab strip (React)
+  focus://app/app.html#/... dashboard, screen time, blocking, focus, safety, history,
+                            bookmarks, downloads, settings, privacy, onboarding, new tab,
+                            blocked page, error page (React + Recharts)
+  web pages                 the same preload, but it exposes nothing outside focus://app
 ```
 
-## Components
+## Core engines (pure TypeScript, unit-tested, no Electron)
 
-| Component | Process / thread | Responsibility |
-|---|---|---|
-| `FocusDatabase` | Browser, own `SequencedTaskRunner` (MayBlock) | SQLite access, migrations, batching |
-| `ClassificationService` | Browser UI thread (read-only mmap) | Maps domain to categories; applies user overrides |
-| `RuleEngine` | Pure library | Evaluates (rules, civil time, usage, focus) to a verdict; computes the next transition |
-| `FocusNavigationThrottle` | Browser UI thread | Enforces verdicts on navigations and redirects |
-| `RuleScheduler` | Browser UI thread | Arms transition timers and re-evaluates open tabs |
-| `ActivityTracker` | Browser UI thread | Active-time state machine; emits segments |
-| `LimitsService` | Browser UI thread | Consumes usage deltas; triggers alerts and blocks |
-| `FocusSessionService` | Browser UI thread | Session state machine and profiles |
-| `SafetyCoordinator` | Browser | Brokers renderer image requests to the utility service; rate limits |
-| `SafetyFrameObserver` | Renderer | Extracts and downsamples images; applies blur |
-| `SafetyService` | Utility process, sandboxed | TFLite inference |
-| `FocusNotificationService` | Browser | Builds local notifications via `NotificationDisplayService` |
+| Module | Responsibility |
+|---|---|
+| `engine/hosts.ts` | URL to canonical host; eTLD+1 (tldts, private registries); subdomain candidates |
+| `engine/classifier.ts` | User overrides, then curated list, then page signals, then academic TLDs, then keywords, then "other" |
+| `engine/schedule.ts` | Weekly civil-time schedules: per-day modes, multiple windows, block-wins overlap, next-change search |
+| `engine/policy.ts` | Single decision function with documented precedence |
+| `engine/tracker.ts` | Active-time state machine: focused window + active tab + not idle/locked/suspended; idle trimming; midnight split; visits; heartbeats |
+| `engine/reports.ts` | Aggregation (site, category, day, hour) and date ranges |
 
-## Key invariants
+## Enforcement flow
 
-1. The navigation path never touches disk. Verdicts come from in-memory snapshots.
-2. The renderer never decides policy. Every grant, unblock or settings change is validated in the browser process.
-3. Untrusted pixels are processed only in sandboxed processes.
-4. No Focus feature makes a network request except signed DB and model updates.
+1. `onBeforeRequest` runs for every main-frame and sub-frame request and every redirect hop.
+2. The URL is mapped to a host, the host is classified, and the policy is evaluated against an in-memory snapshot.
+3. If blocked: the request is cancelled before it is sent, a `blocked_attempt` is recorded, and the tab loads `focus://app/app.html#/blocked?...`.
+4. Open tabs are re-evaluated:
+   - every minute (schedules are minute-granular),
+   - on any rule, limit or safety change,
+   - when an allowance expires (exact timer),
+   - when a focus session changes state,
+   - on system resume.
 
-Integration details are in CHROMIUM_INTEGRATION.md. Engine semantics are in the per-engine documents.
+## Data
+
+There is one SQLite file per user profile: `%APPDATA%/focus-browser/focus.db`. Schema and retention are described in DATABASE_SCHEMA.md; this build implements the v1 tables in `src/main/db.ts`. Private windows never write segments or history.

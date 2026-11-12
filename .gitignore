@@ -6,3 +6,6 @@ node_modules/
 .vs/
 *.user
 *.log
+
+release/
+dist/

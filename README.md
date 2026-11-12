@@ -1,49 +1,62 @@
 # Focus Browser
 
-A privacy-first desktop browser built on the official Chromium source. It adds screen-time tracking, day-wise website scheduling, focus sessions and on-device content safety.
+A privacy-first desktop browser for Windows that helps you control **which** sites you use, **when**, and **for how long**. It includes screen-time analytics, day-by-day website schedules, focus sessions and local content safety. Everything stays on your device.
 
 > Browse with intention. Stay focused. Protect your digital wellbeing. Own your data.
 
-**Status:** Milestone 1 (Chromium feasibility) is in progress. No product feature is implemented yet. See [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md) for exact status.
+Built on **Electron 45** (Chromium 156), React and TypeScript, with local SQLite storage. See [docs/DECISIONS.md](docs/DECISIONS.md) for why it is Electron and not a Chromium-source build.
 
-## What this repository is
+## Run it
 
-This repository is the **Focus overlay**: product code that lives at `//focus` inside a pinned Chromium checkout. Upstream Chromium is never vendored here.
+Requirements: Windows 10/11 and Node.js 24+.
 
+```bat
+npm install
+npm start
 ```
-D:\src\chromium\src\            upstream Chromium, pinned to CHROMIUM_VERSION
-D:\src\chromium\src\focus\  ->  junction to this repository
+
+Or double-click **`Start Focus Browser.cmd`**.
+
+On PCs with Windows Smart App Control enabled, only this development mode runs. Unsigned packaged builds are blocked until the app is code-signed.
+
+## Test it
+
+```bat
+npm test          :: 82 unit tests (engines, database, focus, URLs)
+npm run e2e       :: 18 end-to-end checks inside the real app, offline, with screenshots in out/e2e/
 ```
 
-The design rationale is in [docs/TECHNICAL_ASSESSMENT.md](docs/TECHNICAL_ASSESSMENT.md) §3.
+## Build the installer
 
-## Quick start (Windows 10/11 x64)
+```bat
+npm run dist      :: release/Focus Browser Setup <version>.exe (unsigned)
+```
 
-The full instructions are in [docs/CHROMIUM_INTEGRATION.md](docs/CHROMIUM_INTEGRATION.md#building). In short:
+On a PC with Smart App Control on, this step fails: electron-builder must run the unsigned installer it just created. The GitHub Actions workflow in `.github/workflows/build.yml` builds the installer on a clean Windows runner instead. Without a code-signing certificate, Windows SmartScreen shows an "unknown publisher" warning when the installer runs.
 
-1. Install Visual Studio 2026 with *Desktop development with C++* and *MFC/ATL*, plus Windows 11 SDK 10.0.28000.2270 and its Debugging Tools.
-2. Clone depot_tools to `D:\src\depot_tools`.
-3. Run the read-only preflight: `powershell -ExecutionPolicy Bypass -File scripts\win\check_build_machine.ps1`
-4. Bootstrap (git config, depot_tools, pinned sync, patches): `powershell -ExecutionPolicy Bypass -File scripts\win\bootstrap_build_machine.ps1`
-5. From `cmd.exe`: `scripts\win\build.cmd Debug chrome focus_unittests`
+## What's in it
 
-Hardware: at least 16 GB RAM is strongly recommended. Builds are not practical below 8 GB.
-
-## Documentation
-
-| Document | Purpose |
+| Area | Status |
 |---|---|
-| [TECHNICAL_ASSESSMENT](docs/TECHNICAL_ASSESSMENT.md) | Approved architecture and feasibility report |
-| [PRODUCT_REQUIREMENTS](docs/PRODUCT_REQUIREMENTS.md) | Product scope and acceptance criteria |
-| [SYSTEM_ARCHITECTURE](docs/SYSTEM_ARCHITECTURE.md) | Components, processes, data flow |
-| [CHROMIUM_INTEGRATION](docs/CHROMIUM_INTEGRATION.md) | Build, upstream pin, every upstream patch |
-| [DATABASE_SCHEMA](docs/DATABASE_SCHEMA.md) | Local SQLite schema and migrations |
-| [WEBSITE_BLOCKING_ENGINE](docs/WEBSITE_BLOCKING_ENGINE.md) | Enforcement design |
-| [SCHEDULING_ENGINE](docs/SCHEDULING_ENGINE.md) | Weekly schedule semantics, DST, overrides |
-| [SCREEN_TIME_TRACKING](docs/SCREEN_TIME_TRACKING.md) | Active-time measurement policy |
-| [NSFW_DETECTION](docs/NSFW_DETECTION.md) | Content-safety layers and limitations |
-| [SECURITY](docs/SECURITY.md) | Security architecture and process |
-| [PRIVACY](docs/PRIVACY.md) | Data handling commitments |
-| [TESTING](docs/TESTING.md) | Test strategy and executed results |
-| [DEVELOPMENT_ROADMAP](docs/DEVELOPMENT_ROADMAP.md) | Milestones and live status |
-| [RELEASE_GUIDE](docs/RELEASE_GUIDE.md) | Packaging, signing, updates |
+| Tabs, windows, private windows, address bar and search, back/forward/reload/home, find, zoom, print, full screen, context menus, keyboard shortcuts, pin/duplicate/reorder/search tabs, reopen closed tab, session restore | ✅ |
+| History (search, delete), bookmarks (folders), downloads (progress, pause, cancel), site permissions (camera, mic, location, notifications), pop-up blocking | ✅ |
+| Screen time per site and category; today, yesterday, this or last week, last 7 or 30 days, this or last month, custom range; visits, average session, first and last visit, peak hours | ✅ |
+| Weekly schedules per website and per category: each day independent, multiple allow and block windows, copy days, templates | ✅ |
+| Daily and weekly limits (site, category, total) with 80%/100% notifications | ✅ |
+| Temporary access (5/10/15/30/custom minutes, expires automatically) | ✅ |
+| Focus sessions (25/45/60/90/custom, pause, breaks), profiles (allowlist or blocklist), recurring schedules, history | ✅ |
+| Content safety: local domain list, adult self-label detection, SafeSearch enforcement, allowlist, corrections | ✅ |
+| On-device image NSFW detection | ❌ Not yet (ADR-004) |
+| Tab groups, extensions, Safe Browsing, DRM video | ❌ Not yet |
+
+## Layout
+
+```
+src/main/        Electron main process: windows, tabs, enforcement, tracking, IPC, SQLite
+src/main/engine/ Pure, unit-tested engines: hosts, classifier, schedule, policy, tracker, reports
+src/preload/     The bridge exposed only to internal focus:// pages
+src/renderer/    Toolbar/tab strip (chrome/) and internal pages (app/)
+data/            Local domain classification list
+chromium-native/ Earlier Chromium-source design (M157 overlay, patch, build scripts), kept for later
+docs/            Design docs, decisions, test results
+```

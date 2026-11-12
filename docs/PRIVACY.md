@@ -1,5 +1,8 @@
 # Privacy
 
+> **Electron build status (2026-11-12):** Implemented and verified: no account, no sync. History, segments and safety events are stored only in the local `focus.db`. Private windows write no history or per-site time, and their session is cleared when the last private window closes. Export, per-category deletion and delete-all are available on the Privacy & data page. Focus features make **no network requests** (the classification list ships with the app). Remaining review item: audit every network request Electron itself makes (for example spell-check resources), and disclose or disable each one.
+
+
 **Status:** commitments approved; enforced and audited in M9.
 
 ## Commitments

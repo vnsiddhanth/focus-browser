@@ -1,0 +1,59 @@
+name: Build & test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          node node_modules/electron/install.js
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: |
+          node scripts/build-main.mjs
+          npx vite build
+
+      # In-app end-to-end self-test (offline: *.test hosts map to a local server).
+      # Not yet proven on hosted runners, so it reports but does not block the installer.
+      - name: End-to-end self-test
+        continue-on-error: true
+        run: node scripts/e2e.mjs
+
+      - name: Upload E2E report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: out/e2e/
+          if-no-files-found: ignore
+
+      - name: Build Windows installer (unsigned)
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: focus-browser-windows-installer
+          path: release/*.exe
+          if-no-files-found: error

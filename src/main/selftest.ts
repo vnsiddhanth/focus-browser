@@ -1,0 +1,275 @@
+import { app, type WebContents } from 'electron';
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import type { FocusApp } from './app';
+import { localDay } from './db';
+import { blockAllWeek } from './engine/schedule';
+import { NEW_TAB_URL } from './urls';
+
+/**
+ * End-to-end self-test that runs inside the real Electron app (npm run e2e).
+ * Hosts *.test resolve to a local HTTP server via Chromium's
+ * --host-resolver-rules, so no external network is used.
+ */
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function waitFor(cond: () => boolean | Promise<boolean>, timeoutMs = 8000, label = 'condition'): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (await cond()) return;
+    await sleep(100);
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+function startServer(): Promise<{ server: Server; port: number }> {
+  const server = createServer((req, res) => {
+    const host = (req.headers.host ?? '').split(':')[0];
+    if (req.url === '/redirect') {
+      const port = (server.address() as AddressInfo).port;
+      res.writeHead(302, { Location: `http://blocked.test:${port}/after-redirect` });
+      return res.end();
+    }
+    const rta = host === 'rta.test' ? '<meta name="rating" content="RTA-5042-1996-1400-1577-RTA">' : '';
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><html><head><title>Test page ${host}</title>${rta}</head>
+      <body style="font:16px system-ui;padding:40px"><h1>Hello from ${host}</h1><p>Local test server page.</p></body></html>`);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, port: (server.address() as AddressInfo).port })));
+}
+
+export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number> {
+  mkdirSync(outDir, { recursive: true });
+  const results: { name: string; ok: boolean; detail?: string }[] = [];
+  const { server, port } = await startServer();
+  const url = (host: string, path = '/') => `http://${host}:${port}${path}`;
+
+  const check = async (name: string, fn: () => Promise<void>) => {
+    try {
+      await fn();
+      results.push({ name, ok: true });
+    } catch (e) {
+      results.push({ name, ok: false, detail: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  await waitFor(() => fa.windows.size > 0, 10_000, 'first window');
+  const w = [...fa.windows][0]!;
+  await waitFor(() => !w.chrome.webContents.isLoading() && w.chrome.webContents.getURL().startsWith('focus://'), 10_000, 'toolbar UI');
+  w.win.focus();
+  const tab = () => w.activeTab()!.view.webContents;
+  const load = async (wc: WebContents, target: string) => {
+    await wc.loadURL(target).catch(() => { /* blocked navigations reject */ });
+    await waitFor(() => !wc.isLoading(), 8000, `load ${target}`);
+    await sleep(300);
+  };
+  // Screenshots are evidence for review, not assertions: a capture failure
+  // (e.g. the compositor not ready yet) is retried and then only logged.
+  const shot = async (name: string) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await sleep(250);
+        const [chromeImg, tabImg] = await Promise.all([w.chrome.webContents.capturePage(), tab().capturePage()]);
+        writeFileSync(join(outDir, `${name}-toolbar.png`), chromeImg.toPNG());
+        writeFileSync(join(outDir, `${name}-page.png`), tabImg.toPNG());
+        return;
+      } catch (e) {
+        if (attempt === 2) console.warn(`[selftest] screenshot ${name} failed: ${String(e)}`);
+      }
+    }
+  };
+  const isBlockedPage = (wc: WebContents) => wc.getURL().startsWith('focus://app/app.html#/blocked');
+  const blockedReason = (wc: WebContents) => new URLSearchParams(wc.getURL().split('?')[1] ?? '').get('reason');
+
+  await check('toolbar UI and new tab page load', async () => {
+    await waitFor(() => tab().getURL().startsWith('focus://app/'), 8000, 'new tab');
+    const state = w.state();
+    if (state.tabs.length < 1) throw new Error('no tabs');
+  });
+
+  await check('ordinary site loads', async () => {
+    await load(tab(), url('allowed.test'));
+    if (tab().getTitle() !== 'Test page allowed.test') throw new Error(`title was "${tab().getTitle()}"`);
+    await shot('01-allowed');
+  });
+
+  const ruleId = fa.db.saveRule({ name: 'Test block', target: { type: 'domain', value: 'blocked.test' }, schedule: blockAllWeek(), enabled: true });
+  fa.policyChanged();
+
+  await check('direct navigation to a scheduled-blocked site shows the blocked page', async () => {
+    await load(tab(), url('blocked.test'));
+    await waitFor(() => isBlockedPage(tab()), 5000, 'blocked page');
+    if (blockedReason(tab()) !== 'site_schedule') throw new Error(`reason ${blockedReason(tab())}`);
+    await shot('02-blocked');
+  });
+
+  await check('subdomain of a blocked site is blocked', async () => {
+    await load(tab(), url('www.blocked.test'));
+    await waitFor(() => isBlockedPage(tab()), 5000, 'blocked page');
+  });
+
+  await check('redirect into a blocked site is blocked', async () => {
+    await load(tab(), url('allowed.test', '/redirect'));
+    await waitFor(() => isBlockedPage(tab()), 5000, 'blocked page after redirect');
+  });
+
+  await check('blocked attempts are recorded', async () => {
+    const n = fa.db.blockedAttemptsBetween(localDay(Date.now()), localDay(Date.now())).reduce((s, b) => s + b.n, 0);
+    if (n < 3) throw new Error(`only ${n} attempts recorded`);
+  });
+
+  await check('an already-open tab is blocked when a rule turns on', async () => {
+    fa.db.saveRule({ id: ruleId, name: 'Test block', target: { type: 'domain', value: 'blocked.test' }, schedule: blockAllWeek(), enabled: false });
+    fa.policyChanged();
+    await load(tab(), url('blocked.test'));
+    if (isBlockedPage(tab())) throw new Error('should load while rule disabled');
+    fa.db.saveRule({ id: ruleId, name: 'Test block', target: { type: 'domain', value: 'blocked.test' }, schedule: blockAllWeek(), enabled: true });
+    fa.policyChanged();
+    await waitFor(() => isBlockedPage(tab()), 5000, 're-evaluated tab');
+  });
+
+  await check('temporary access lets a blocked site load, then expires', async () => {
+    const now = Date.now();
+    const id = fa.db.addAllowance({ type: 'domain', value: 'blocked.test' }, now, now + 60_000);
+    fa.policyChanged();
+    await load(tab(), url('blocked.test'));
+    if (isBlockedPage(tab())) throw new Error('allowance did not apply');
+    fa.db.revokeAllowance(id); // simulate expiry
+    fa.policyChanged();
+    await waitFor(() => isBlockedPage(tab()), 5000, 'block after expiry');
+  });
+
+  await check('category schedule blocks a site in that category', async () => {
+    fa.setClassification('cat.test', 'social');
+    fa.db.saveRule({ name: 'Social', target: { type: 'category', value: 'social' }, schedule: blockAllWeek(), enabled: true });
+    fa.policyChanged();
+    await load(tab(), url('cat.test'));
+    await waitFor(() => isBlockedPage(tab()), 5000, 'category block');
+    if (blockedReason(tab()) !== 'category_schedule') throw new Error(`reason ${blockedReason(tab())}`);
+  });
+
+  await check('content safety blocks a known adult domain', async () => {
+    fa.setClassification('adult.test', 'adult');
+    await load(tab(), url('adult.test'));
+    await waitFor(() => isBlockedPage(tab()), 5000, 'safety block');
+    if (blockedReason(tab()) !== 'safety') throw new Error(`reason ${blockedReason(tab())}`);
+    await shot('03-safety');
+  });
+
+  await check('a page self-labelled as adult (RTA) is blocked after loading', async () => {
+    await load(tab(), url('rta.test'));
+    await waitFor(() => isBlockedPage(tab()), 6000, 'page-signal block');
+  });
+
+  await check('focus session blocks distracting categories', async () => {
+    fa.setClassification('video.test', 'video');
+    const pid = fa.db.saveFocusProfile({ name: 'E2E', mode: 'blocklist', domains: [], categories: ['video'] });
+    fa.focus.start(pid, 25);
+    await load(tab(), url('video.test'));
+    await waitFor(() => isBlockedPage(tab()), 5000, 'focus block');
+    if (blockedReason(tab()) !== 'focus') throw new Error(`reason ${blockedReason(tab())}`);
+    await shot('04-focus');
+    fa.focus.end(false);
+  });
+
+  await check('SafeSearch rewrites search URLs before the request is sent', async () => {
+    // Record main-frame requests only (sub-resources of the results page don't matter).
+    const seen: string[] = [];
+    const ses = tab().session;
+    ses.webRequest.onSendHeaders({ urls: ['*://*.google.com/*'] }, (d) => { if (d.resourceType === 'mainFrame') seen.push(d.url); });
+    await load(tab(), 'https://www.google.com/search?q=test');
+    ses.webRequest.onSendHeaders(null);
+    // The redirect means only the rewritten URL is ever sent to the network.
+    const searches = seen.filter((u) => new URL(u).pathname === '/search');
+    if (!searches.length) throw new Error('no search request observed (offline?)');
+    const unsafe = searches.filter((u) => !u.includes('safe=active'));
+    if (unsafe.length) throw new Error(`sent without SafeSearch: ${unsafe[0]}`);
+  });
+
+  await check('screen time is recorded for the focused active tab', async () => {
+    fa.setClassification('track.test', 'development');
+    await load(tab(), url('track.test'));
+    // Windows refuses focus to processes that didn't receive the last input;
+    // minimize/restore is the sanctioned way to bring our window to the front.
+    w.win.minimize();
+    w.win.restore();
+    w.win.focus();
+    await sleep(300);
+    // An unattended test machine is genuinely idle (no input), which the tracker
+    // correctly excludes. Raise the threshold so this test exercises the rest of
+    // the path; idle exclusion itself is covered by tracker unit tests.
+    const { DEFAULT_TRACKER_CONFIG } = await import('./engine/tracker');
+    fa.tracker.setConfig({ ...DEFAULT_TRACKER_CONFIG, idleThresholdSeconds: 10 ** 9 });
+    fa.updateTracking();
+    await sleep(2500);
+    fa.updateTracking();
+    const live = fa.tracker.active();
+    if (!live) {
+      const { BaseWindow } = await import('electron');
+      throw new Error(`no active segment: win.isFocused()=${w.win.isFocused()}, ` +
+        `getFocusedWindow=${BaseWindow.getFocusedWindow()?.id ?? 'null'}, our id=${w.win.id}, ` +
+        `tab focused=${tab().isFocused()}, idle=${(await import('electron')).powerMonitor.getSystemIdleTime()}s`);
+    }
+    if (live.host !== 'track.test') throw new Error(`tracking ${live.host}`);
+    fa.tracker.flush();
+    const segs = fa.db.segmentsBetween(localDay(Date.now()), localDay(Date.now())).filter((s) => s.host === 'track.test');
+    const ms = segs.reduce((n, s) => n + s.ended_at - s.started_at, 0);
+    if (ms < 2000) throw new Error(`only ${ms} ms recorded`);
+  });
+
+  await check('history records visits in normal windows', async () => {
+    if (!fa.db.searchHistory('allowed.test').length) throw new Error('no history');
+  });
+
+  await check('private window records no history', async () => {
+    const before = fa.db.searchHistory('private.test').length;
+    const pw = fa.openWindow({ isPrivate: true, urls: [url('private.test')] });
+    await waitFor(() => !!pw.activeTab() && pw.activeTab()!.view.webContents.getTitle() === 'Test page private.test', 8000, 'private load');
+    await sleep(300);
+    if (fa.db.searchHistory('private.test').length !== before) throw new Error('private visit written to history');
+    pw.win.close();
+  });
+
+  await check('dashboard renders with real data', async () => {
+    await load(tab(), 'focus://app/app.html#/dashboard');
+    await sleep(800);
+    await shot('05-dashboard');
+    await load(tab(), 'focus://app/app.html#/blocking');
+    await sleep(500);
+    await shot('06-blocking');
+    await load(tab(), 'focus://app/app.html#/focus');
+    await sleep(500);
+    await shot('07-focus');
+    await load(tab(), NEW_TAB_URL);
+    await sleep(500);
+    await shot('08-newtab');
+  });
+
+  await check('web pages cannot call privileged APIs', async () => {
+    await load(tab(), url('allowed.test'));
+    const hasApi = await tab().executeJavaScript('typeof window.focusApi');
+    if (hasApi !== 'undefined') throw new Error(`focusApi exposed to web page: ${hasApi}`);
+  });
+
+  server.close();
+  const passed = results.filter((r) => r.ok).length;
+  const report = [
+    `Focus Browser E2E self-test — ${new Date().toISOString()}`,
+    `Electron ${process.versions.electron} / Chromium ${process.versions.chrome}`,
+    '',
+    ...results.map((r) => `${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? `  — ${r.detail}` : ''}`),
+    '',
+    `${passed}/${results.length} passed`,
+  ].join('\n');
+  writeFileSync(join(outDir, 'report.txt'), report);
+  console.log(report);
+  return passed === results.length ? 0 : 1;
+}
+
+export function prepareSelfTest(outDir: string): void {
+  app.setPath('userData', join(outDir, 'profile'));
+  app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.test 127.0.0.1');
+}
