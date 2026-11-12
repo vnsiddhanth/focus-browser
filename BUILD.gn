@@ -1,0 +1,13 @@
+# Copyright 2026 The Focus Browser Authors
+# Use of this source code is governed by the license in the LICENSE file.
+
+import("//testing/test.gni")
+
+# Standalone unit-test binary for //focus. It doesn't need the full chrome
+# target: autoninja -C out\Debug focus_unittests
+test("focus_unittests") {
+  deps = [
+    "//content/test:run_all_unittests",
+    "//focus/browser:unit_tests",
+  ]
+}

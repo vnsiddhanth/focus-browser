@@ -1,0 +1,8 @@
+# Build output never lives in this repo; Chromium builds into chromium/src/out/.
+out/
+*.pyc
+__pycache__/
+node_modules/
+.vs/
+*.user
+*.log

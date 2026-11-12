@@ -1,0 +1,51 @@
+# Copyright 2026 The Focus Browser Authors
+# Use of this source code is governed by the license in the LICENSE file.
+
+# Public headers. //chrome/browser:core depends on this (upstream patch 0001).
+source_set("browser") {
+  public = [
+    "focus_navigation_throttle.h",
+    "host_matcher.h",
+    "navigation_policy.h",
+    "static_navigation_policy.h",
+  ]
+  public_deps = [
+    "//base",
+    "//content/public/browser",
+    "//url",
+  ]
+}
+
+# Implementation. //chrome/browser:browser depends on this (upstream patch 0001),
+# following upstream's header/impl split.
+source_set("impl") {
+  sources = [
+    "focus_navigation_throttle.cc",
+    "host_matcher.cc",
+    "static_navigation_policy.cc",
+  ]
+  public_deps = [ ":browser" ]
+  deps = [
+    "//base",
+    "//content/public/browser",
+    "//net",
+    "//url",
+  ]
+}
+
+source_set("unit_tests") {
+  testonly = true
+  sources = [
+    "focus_navigation_throttle_unittest.cc",
+    "host_matcher_unittest.cc",
+  ]
+  deps = [
+    ":impl",
+    "//base/test:test_support",
+    "//content/test:test_support",
+    "//net",
+    "//testing/gmock",
+    "//testing/gtest",
+    "//url",
+  ]
+}

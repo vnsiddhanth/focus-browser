@@ -1,0 +1,12 @@
+# Focus Browser - optimized local release build. Imported by out\Release\args.gn.
+# The final official/packaging configuration (is_official_build, PGO, codecs)
+# is defined in M10 once the licensing decisions in docs/RELEASE_GUIDE.md are made.
+is_debug = false
+is_component_build = false
+symbol_level = 1
+blink_symbol_level = 0
+v8_symbol_level = 0
+dcheck_always_on = false
+enable_nacl = false
+target_cpu = "x64"
+is_chrome_branded = false
