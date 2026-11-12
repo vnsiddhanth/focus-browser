@@ -6,6 +6,7 @@ import { normalizeHost, normalizeUserDomain, reportingHost } from './engine/host
 import { isValidDay, rangeFor, type RangePreset } from './engine/reports';
 import { validateSchedule } from './engine/schedule';
 import { buildReport } from './services/reportService';
+import { mark, RENDERER_MARKS } from './perf';
 import { isCategoryKey, type LimitTarget, type RuleTarget } from '../shared/model';
 import { internalUrl, isInternalUrl, NEW_TAB_URL } from './urls';
 import type { FocusWindow } from './windows';
@@ -209,7 +210,12 @@ export function registerIpc(fa: FocusApp): void {
     if (!host) return null;
     return { host, ...fa.classifier.classify(host) };
   });
-  handle('classify:info', 'app', () => ({ domains: fa.classifier.size, version: fa.classifier.version }));
+  handle('classify:info', 'app', () => ({
+    curated: fa.classifier.size,
+    list: fa.domainList.info,
+    domains: fa.classifier.size + fa.domainList.info.total,
+    version: fa.classifier.version,
+  }));
   handle('overrides:list', 'app', () => fa.db.listOverrides());
   handle('override:set', 'app', (a) => {
     const o = obj(a);
@@ -308,12 +314,15 @@ export function registerIpc(fa: FocusApp): void {
     if (!/^https?:/.test(url) && !isInternalUrl(url)) fail('Unsupported URL');
     void event.sender.loadURL(url);
   });
+  handle('perf:mark', 'app', (a) => { const name = str(a, 40); if (RENDERER_MARKS.has(name)) mark(name); });
   handle('app:info', 'app', () => ({
     version: app.getVersion(),
     electron: process.versions.electron,
     chromium: process.versions.chrome,
     node: process.versions.node,
     startedAt: fa.startedAt,
-    domains: fa.classifier.size,
+    domains: fa.classifier.size + fa.domainList.info.total,
+    curated: fa.classifier.size,
+    list: fa.domainList.info,
   }));
 }

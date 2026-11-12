@@ -18,7 +18,7 @@ export function SafetyPage() {
   const settings = useLoad<SafetySettings>('safety:get');
   const events = useLoad<{ id: number; at: number; host: string; signal: string; action: string }[]>('safety:events');
   const overrides = useLoad<{ host: string; category: CategoryKey }[]>('overrides:list');
-  const info = useLoad<{ domains: number; version: number }>('classify:info');
+  const info = useLoad<{ domains: number; version: number; list: { available: boolean } }>('classify:info');
   const [error, setError] = useState<string | null>(null);
   const [allowInput, setAllowInput] = useState('');
   const [check, setCheck] = useState('');
@@ -75,7 +75,7 @@ export function SafetyPage() {
             <div className="setting-row">
               <div>
                 <div>Image detection <span className="tag">Not available yet</span></div>
-                <div className="desc">On-device image classification is not included in this version. Protection currently uses the local domain database ({info.data?.domains.toLocaleString() ?? '…'} domains) and page signals (adult self-labels, explicit page titles).</div>
+                <div className="desc">On-device image classification is not included in this version. Protection currently uses the local domain database ({info.data?.domains.toLocaleString() ?? '…'} domains{info.data?.list.available ? ', including the UT1 lists (CC BY-SA 4.0)' : ''}) and page signals (adult self-labels, explicit page titles).</div>
               </div>
               <Toggle label="Image detection" checked={false} onChange={() => setError('Image detection is not available in this version.')} />
             </div>

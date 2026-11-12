@@ -1,25 +1,29 @@
-import { useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { invoke } from '../lib/api';
 import {
   IconBan, IconBookmark, IconChart, IconClock, IconDownload, IconHistory, IconPrivacy, IconSettings, IconShield, IconTarget,
 } from '../lib/icons';
 import { navigate, useRoute } from './router';
-import { AboutPage } from './pages/About';
 import { BlockedPage } from './pages/Blocked';
-import { BlockingPage } from './pages/Blocking';
-import { BookmarksPage } from './pages/Bookmarks';
-import { DashboardPage } from './pages/Dashboard';
-import { DownloadsPage } from './pages/Downloads';
 import { ErrorPage } from './pages/ErrorPage';
-import { FocusPage } from './pages/Focus';
-import { HistoryPage } from './pages/History';
 import { NewTabPage } from './pages/NewTab';
-import { OnboardingPage } from './pages/Onboarding';
-import { PrivacyPage } from './pages/Privacy';
-import { SafetyPage } from './pages/Safety';
-import { ScreenTimePage } from './pages/ScreenTime';
-import { SettingsPage } from './pages/Settings';
 import type { GeneralSettings } from '../../shared/model';
+
+// Pages opened on every new tab or block (new tab, blocked, error) are in the
+// main chunk. Everything else, including the charting library, loads on demand
+// so a new tab doesn't parse code it never uses.
+const AboutPage = lazy(() => import('./pages/About').then((m) => ({ default: m.AboutPage })));
+const BlockingPage = lazy(() => import('./pages/Blocking').then((m) => ({ default: m.BlockingPage })));
+const BookmarksPage = lazy(() => import('./pages/Bookmarks').then((m) => ({ default: m.BookmarksPage })));
+const DashboardPage = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.DashboardPage })));
+const DownloadsPage = lazy(() => import('./pages/Downloads').then((m) => ({ default: m.DownloadsPage })));
+const FocusPage = lazy(() => import('./pages/Focus').then((m) => ({ default: m.FocusPage })));
+const HistoryPage = lazy(() => import('./pages/History').then((m) => ({ default: m.HistoryPage })));
+const OnboardingPage = lazy(() => import('./pages/Onboarding').then((m) => ({ default: m.OnboardingPage })));
+const PrivacyPage = lazy(() => import('./pages/Privacy').then((m) => ({ default: m.PrivacyPage })));
+const SafetyPage = lazy(() => import('./pages/Safety').then((m) => ({ default: m.SafetyPage })));
+const ScreenTimePage = lazy(() => import('./pages/ScreenTime').then((m) => ({ default: m.ScreenTimePage })));
+const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })));
 
 const NAV: { path: string; label: string; icon: ReactNode; title: string }[] = [
   { path: 'dashboard', label: 'Dashboard', icon: <IconChart size={17} />, title: 'Dashboard' },
@@ -57,7 +61,7 @@ export function App() {
   if (route.path === 'newtab') return <NewTabPage />;
   if (route.path === 'blocked') return <BlockedPage params={route.params} />;
   if (route.path === 'error') return <ErrorPage params={route.params} />;
-  if (route.path === 'onboarding') return <OnboardingPage />;
+  if (route.path === 'onboarding') return <Suspense fallback={null}><OnboardingPage /></Suspense>;
 
   let page: ReactNode;
   switch (route.path) {
@@ -86,7 +90,7 @@ export function App() {
         ))}
         <div className="sidebar-foot faint">Your data stays on this device.</div>
       </nav>
-      <main className="content">{page}</main>
+      <main className="content"><Suspense fallback={<div className="faint">Loading…</div>}>{page}</Suspense></main>
     </div>
   );
 }

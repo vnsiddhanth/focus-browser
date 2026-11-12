@@ -34,7 +34,7 @@
 ## Known gaps (not yet automated)
 
 - **Idle detection in the e2e test.** The test machine is genuinely idle (Windows reported 1110 s with no input), so check 14 raises the idle threshold. Idle exclusion itself is covered by the tracker unit tests.
-- **Daylight-saving transitions.** Not tested against a forced time zone. The logic uses the OS's local time via `Date`, and the unit tests run in the machine's zone (IST, which has no DST). DST behaviour needs a CI matrix with `TZ` set to America/New_York and Europe/London.
+- **Daylight-saving transitions** are covered by `src/main/engine/dst.test.ts`, run under four zones with `npm run test:tz`. That covers spring-forward gaps, repeated fall-back hours, a 30-minute DST shift, midnight splits across DST and week ranges. The end-to-end app isn't run under a forced zone.
 - **Not exercised:** downloads, the permission prompt and print.
 - **Visual QA:** limited to the e2e screenshots.
 
@@ -50,4 +50,11 @@
 | 2026-11-12 | same | `npm run e2e`, run 2 (test fixes) | 17/18: idle machine (diagnosed: window focused, system idle 1110 s) |
 | 2026-11-12 | same | `npm run e2e`, run 3 | **18/18 passed** |
 | 2026-11-12 | same | `electron-builder --win nsis` | App packaged; the installer step was blocked by Smart App Control (unsigned). Moved to CI |
+| 2026-11-12 | same | `npm run test:tz` (New York, London, Lord Howe, Kolkata), first run | **Found a real bug**: on fall-back day `nextScheduleChange` skipped the repeated hour, reporting a block 1 h late |
+| 2026-11-12 | same | `npm run test:tz` after the fix (step real minutes, not wall minutes) | **All 4 zones pass** (88 tests in New York, 83 elsewhere; zone-specific tests skip in other zones) |
+| 2026-11-12 | same | `npm run e2e` after code splitting, icon and title-bar changes | **18/18 passed** |
+| 2026-11-12 | same | `npm run perf` baseline and optimized, 9+9 runs each | See PERFORMANCE.md |
+| 2026-11-12 | same | `npm test` with the domain-list tests | **88/88 passed** (plus 9 zone-specific tests skipped outside their zone) |
+| 2026-11-12 | same | `npm run e2e` with the UT1 database | 17/18, then 19/19: the run during active PC use couldn't take foreground focus. That check now reports SKIP with the reason instead of failing. Final run **19/19 passed**, including "UT1 list loaded and blocks a list-only adult domain" |
+| 2026-11-12 | same | `npm run perf` with the UT1 database | newtab-ready 654 / 484 ms (first / repeat); no measurable change |
 | — | — | `chromium-native` focus_unittests | Not run (never compiled) |

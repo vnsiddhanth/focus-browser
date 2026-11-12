@@ -7,7 +7,10 @@ export interface DomainDatabase {
   keywords: Partial<Record<CategoryKey, string[]>>;
 }
 
-export type ClassificationSource = 'user' | 'database' | 'keyword' | 'page' | 'default';
+export type ClassificationSource = 'user' | 'database' | 'list' | 'keyword' | 'page' | 'default';
+
+/** Exact-host lookup in the large licensed list (domains.db); null if unlisted. */
+export type ExternalLookup = (host: string) => CategoryKey | null;
 
 export interface Classification {
   category: CategoryKey;
@@ -21,10 +24,12 @@ const KEYWORD_PRIORITY: CategoryKey[] = ['adult', 'gambling', 'dating', 'educati
 
 /**
  * Local website classifier (docs/TECHNICAL_ASSESSMENT.md §7.3). Layers, highest first:
- *   1. user overrides
- *   2. curated domain database (host, then each parent up to eTLD+1)
+ *   1. user overrides (any of the host's candidates)
+ *   2. listed domains, most specific host first: for each candidate host,
+ *      the curated list, then the large licensed list (UT1). So an adult blog
+ *      at name.tumblr.com is adult even though tumblr.com is not.
  *   3. page signals (RTA adult label / title keywords) recorded at runtime
- *   4. host keyword heuristics
+ *   4. academic TLDs, then host keyword heuristics
  *   5. "other"
  * Nothing leaves the device.
  */
@@ -33,9 +38,10 @@ export class Classifier {
   private readonly keywords: [CategoryKey, RegExp][] = [];
   private readonly pageSignals = new Map<string, CategoryKey>();
   private overrides = new Map<string, CategoryKey>();
+  private readonly cache = new Map<string, Classification>();
   readonly version: number;
 
-  constructor(data: DomainDatabase) {
+  constructor(data: DomainDatabase, private readonly external: ExternalLookup | null = null) {
     this.version = data.version;
     for (const key of CATEGORY_KEYS) {
       for (const raw of data.categories[key] ?? []) {
@@ -56,14 +62,26 @@ export class Classifier {
 
   setOverrides(overrides: Map<string, CategoryKey>): void {
     this.overrides = overrides;
+    this.cache.clear();
   }
 
   /** Records a runtime page signal (e.g. an RTA adult label) for a registrable domain. */
   recordPageSignal(host: string, category: CategoryKey): void {
     this.pageSignals.set(registrableDomain(host), category);
+    this.cache.clear();
   }
 
+  /** Cached: classification runs for every navigation and tracker tick. */
   classify(host: string): Classification {
+    const hit = this.cache.get(host);
+    if (hit) return hit;
+    const result = this.classifyUncached(host);
+    if (this.cache.size >= 5000) this.cache.delete(this.cache.keys().next().value!);
+    this.cache.set(host, result);
+    return result;
+  }
+
+  private classifyUncached(host: string): Classification {
     if (!host) return { category: 'other', source: 'default' };
     const candidates = candidateHosts(host);
     for (const h of candidates) {
@@ -73,6 +91,8 @@ export class Classifier {
     for (const h of candidates) {
       const c = this.db.get(h);
       if (c) return { category: c, source: 'database' };
+      const e = this.external?.(h);
+      if (e) return { category: e, source: 'list' };
     }
     const signal = this.pageSignals.get(registrableDomain(host));
     if (signal) return { category: signal, source: 'page' };

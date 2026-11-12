@@ -22,6 +22,12 @@ export function NewTabPage() {
     if (settings.data && !settings.data.general.onboarded) navigate('onboarding');
   }, [settings.data]);
 
+  // Startup metric: the page has rendered real data (or is moving to onboarding).
+  useEffect(() => {
+    const ready = settings.data && (!settings.data.general.onboarded || (report.data && week.data && bookmarks.data));
+    if (ready) requestAnimationFrame(() => void invoke('perf:mark', 'newtab-ready').catch(() => {}));
+  }, [settings.data, report.data, week.data, bookmarks.data]);
+
   const hour = now.getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const top = (week.data?.sites ?? []).slice(0, 8);

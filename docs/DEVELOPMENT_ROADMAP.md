@@ -24,13 +24,20 @@ The product is now Electron-based (ADR-001). The Chromium-native plan lives in `
 | Dashboard, screen-time reports, blocking/schedule UI, focus UI, safety UI, settings, privacy, onboarding | done | Light/dark themes |
 | Windows installer | **blocked locally** | Smart App Control blocks unsigned output; CI workflow added, not yet run |
 
-### Days 2–3 (proposed)
+### Day 2
 
-- Run the GitHub Actions workflow to produce the installer, then test it on a PC without Smart App Control.
-- Grow the domain list toward 10,000+ from openly licensed sources, with attribution.
-- Measure cold start before and after optimisation (lazy page loading, batched writes), and record real numbers.
-- Daylight-saving test matrix (`TZ` in CI).
-- App icon and branding; tab groups.
+| Item | Status | Notes |
+|---|---|---|
+| Daylight-saving / time-zone test matrix | done (verified) | `npm run test:tz`; found and fixed a fall-back-hour bug in `nextScheduleChange` |
+| Startup instrumentation and benchmark | done (verified) | `npm run perf`; about 0.5 s to a usable new tab. See PERFORMANCE.md |
+| Startup optimization (code splitting, deferred cleanup) | done; **no material gain** | Recorded honestly in PERFORMANCE.md |
+| App icon (window, taskbar, installer) | done | `build/icon.svg` → `npm run icon` |
+| Large-scale categories from the UT1 lists (CC BY-SA 4.0) | done (verified) | 4,796,038 domains in a read-only SQLite file built locally and in CI; attribution in the app. See ADR-005 |
+
+### Remaining
+
+- Push to GitHub so CI builds the installer; test the installer on a PC without Smart App Control.
+- Tab groups.
 - Manual QA pass on real sites (Google login, YouTube, Docs).
 
 ## Long-term (from the original specification)

@@ -42,6 +42,31 @@ This is the Electron equivalent of the `NavigationThrottle` design in `chromium-
 
 Electron 45 ships Node 24.22, which includes `node:sqlite` (SQLite 3.53.4). There is no native module to compile, which matters on a machine that can't run unsigned build tools. WAL journal, foreign keys on, versioned migrations via `PRAGMA user_version`.
 
+## ADR-005: UT1 lists for large-scale website categories (2026-11-12)
+
+**Source.** UT1 blacklists by Fabrice Prigent, Université Toulouse Capitole (https://dsi.ut-capitole.fr/blacklists/). The licence is **CC BY-SA 4.0**, confirmed by the `LICENSE.pdf` in the archive. The archive downloaded on 2026-11-12 was 26.6 MB, SHA-256 `2982C5C5AA9F2251AECD53EAF9F82C8187FC037EF62C348A4BFDE4212975312D`.
+
+**What we import.** `scripts/build-domain-db.mjs` maps 23 UT1 categories to ours, giving **4,796,038 domains** (4.6 M of them adult). It validates every hostname (2,101 lines skipped) and writes `data/generated/domains.db`, a read-only SQLite file of 158 MB.
+
+Deliberately excluded:
+
+- `mixed_adult`: mainstream sites with some adult content.
+- `lingerie`.
+- `sexual_education`: must never be treated as adult.
+- malware/phishing and similar: no matching category yet. A strong candidate for a future security layer.
+
+**Precedence.** User overrides come first. Then, for each host from most to least specific, the curated list and then UT1. So `name.tumblr.com` (listed adult) is blocked while `tumblr.com` is not.
+
+**Obligations (CC BY-SA 4.0).**
+
+- Attribution is shown on the About and Content safety pages and in `data/generated/NOTICE.txt`.
+- The adapted database must be distributed under CC BY-SA 4.0 with that notice.
+- The application code is not affected.
+
+**Not committed to git** (158 MB). It's built locally with `npm run data:ut1 <extracted folder>` and in CI. If it's absent, the app falls back to the 758-domain curated list.
+
+**Known judgement calls.** UT1 lists a few mixed sites as adult (for example pixiv.net). Users can correct any site in Content safety.
+
 ## ADR-004: Image-based NSFW detection deferred (2026-11-12)
 
 Not in the first release. The UI says so explicitly. Content safety uses three layers:

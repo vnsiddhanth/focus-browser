@@ -44,16 +44,18 @@ export function scheduleBlocksAt(schedule: WeeklySchedule, at: Date): boolean {
 /**
  * The next instant (epoch ms, at a minute boundary) when the schedule's
  * verdict changes, searching up to 8 days ahead. Null if it never changes.
- * Walks local calendar minutes via Date arithmetic, so DST gaps/overlaps are
- * handled by the platform's time-zone rules.
+ *
+ * Steps through *real* minutes (epoch time), evaluating each in local wall
+ * time. Stepping wall-clock minutes instead would skip the repeated hour when
+ * clocks fall back (01:59 EDT + 1 wall minute = 02:00 EST), reporting changes
+ * up to an hour late. All real-world UTC offsets are whole minutes.
  */
 export function nextScheduleChange(schedule: WeeklySchedule, now: Date): number | null {
   const current = scheduleBlocksAt(schedule, now);
-  const t = new Date(now.getTime());
-  t.setSeconds(0, 0);
-  for (let i = 0; i < 8 * 24 * 60; i++) {
-    t.setMinutes(t.getMinutes() + 1);
-    if (scheduleBlocksAt(schedule, t) !== current) return t.getTime();
+  let t = Math.floor(now.getTime() / 60_000) * 60_000;
+  for (let i = 0; i < 8 * 24 * 60 + 120; i++) {
+    t += 60_000;
+    if (scheduleBlocksAt(schedule, new Date(t)) !== current) return t;
   }
   return null;
 }

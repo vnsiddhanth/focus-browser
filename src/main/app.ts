@@ -18,6 +18,7 @@ import { pathToFileURL } from 'node:url';
 import type { CategoryKey, DownloadItem, FocusState, RuleTarget, Verdict } from '../shared/model';
 import { CATEGORY_LABELS } from '../shared/model';
 import { FocusDb, localDay } from './db';
+import { DomainList } from './domainList';
 import { Classifier, classifyPageSignals, parseOverrides, type DomainDatabase } from './engine/classifier';
 import { normalizeHost, registrableDomain, reportingHost } from './engine/hosts';
 import { evaluate, usedMsForLimit, type PolicySnapshot, type Site } from './engine/policy';
@@ -40,6 +41,7 @@ export class FocusApp implements WindowHost {
   readonly db: FocusDb;
   readonly settings: Settings;
   readonly classifier: Classifier;
+  readonly domainList: DomainList;
   readonly usage: UsageStore;
   readonly tracker: ActivityTracker;
   readonly focus: FocusService;
@@ -64,7 +66,10 @@ export class FocusApp implements WindowHost {
     this.db = new FocusDb(join(userDataDir, 'focus.db'));
     this.settings = new Settings(this.db);
     const data = JSON.parse(readFileSync(join(appRoot, 'dist', 'data', 'domains.json'), 'utf8')) as DomainDatabase;
-    this.classifier = new Classifier(data);
+    // SQLite can't read inside app.asar; the packaged build keeps this file unpacked.
+    const listPath = join(appRoot.replace(/app\.asar$/, 'app.asar.unpacked'), 'dist', 'data', 'generated', 'domains.db');
+    this.domainList = new DomainList(listPath);
+    this.classifier = new Classifier(data, this.domainList.lookup);
     this.classifier.setOverrides(parseOverrides(this.db.listOverrides()));
     this.usage = new UsageStore(this.db);
     const g = this.settings.general();
@@ -75,7 +80,6 @@ export class FocusApp implements WindowHost {
     });
     this.focus = new FocusService(this.db);
     this.notifier = new Notifier(this.db, () => this.settings.notifications());
-    this.db.applyRetention(g.retentionDays);
   }
 
   // ---- Startup -----------------------------------------------------------------
@@ -86,6 +90,10 @@ export class FocusApp implements WindowHost {
     this.wirePower();
     this.restoreSession();
     setInterval(() => this.tick(), TICK_MS);
+    // Housekeeping off the startup path: old raw records are deleted shortly after launch.
+    setTimeout(() => {
+      try { this.db.applyRetention(this.settings.general().retentionDays); } catch { /* db closed on quick exit */ }
+    }, 5_000);
     this.scheduleAllowanceExpiry();
   }
 
@@ -632,5 +640,6 @@ export class FocusApp implements WindowHost {
     this.tracker.flush();
     if (this.focus.current().phase === 'running') this.focus.pause();
     this.db.close();
+    this.domainList.close();
   }
 }

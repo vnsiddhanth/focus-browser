@@ -9,3 +9,6 @@ node_modules/
 
 release/
 dist/
+
+# Generated from the UT1 lists by scripts/build-domain-db.mjs (CC BY-SA 4.0); built locally and in CI.
+data/generated/

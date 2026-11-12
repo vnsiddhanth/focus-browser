@@ -26,6 +26,7 @@ await build({
   outfile: 'dist/preload/index.js',
 });
 
-// Classification data ships next to the main bundle.
+// Classification data and the window icon ship next to the main bundle.
 mkdirSync('dist/data', { recursive: true });
 cpSync('data', 'dist/data', { recursive: true });
+cpSync('build/icon.png', 'dist/icon.png');

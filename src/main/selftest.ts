@@ -16,6 +16,9 @@ import { NEW_TAB_URL } from './urls';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** A check that can't run in this environment (reported as SKIP, not PASS). */
+class SkipError extends Error {}
+
 async function waitFor(cond: () => boolean | Promise<boolean>, timeoutMs = 8000, label = 'condition'): Promise<void> {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
@@ -43,7 +46,7 @@ function startServer(): Promise<{ server: Server; port: number }> {
 
 export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number> {
   mkdirSync(outDir, { recursive: true });
-  const results: { name: string; ok: boolean; detail?: string }[] = [];
+  const results: { name: string; ok: boolean; skipped?: boolean; detail?: string }[] = [];
   const { server, port } = await startServer();
   const url = (host: string, path = '/') => `http://${host}:${port}${path}`;
 
@@ -52,7 +55,8 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
       await fn();
       results.push({ name, ok: true });
     } catch (e) {
-      results.push({ name, ok: false, detail: e instanceof Error ? e.message : String(e) });
+      if (e instanceof SkipError) results.push({ name, ok: true, skipped: true, detail: e.message });
+      else results.push({ name, ok: false, detail: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -159,6 +163,16 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
     await shot('03-safety');
   });
 
+  await check('the licensed UT1 list is loaded and blocks a list-only adult domain', async () => {
+    if (!fa.domainList.info.available) throw new SkipError('data/generated/domains.db not built (npm run data:ut1)');
+    if (fa.domainList.info.total < 1_000_000) throw new Error(`only ${fa.domainList.info.total} domains`);
+    const c = fa.classifier.classify('redgifs.com'); // not in the curated list
+    if (c.category !== 'adult' || c.source !== 'list') throw new Error(`classified ${JSON.stringify(c)}`);
+    await load(tab(), `http://redgifs.com:${port}/`); // mapped to the local server; blocked before sending anyway
+    await waitFor(() => isBlockedPage(tab()), 5000, 'list-based safety block');
+    if (blockedReason(tab()) !== 'safety') throw new Error(`reason ${blockedReason(tab())}`);
+  });
+
   await check('a page self-labelled as adult (RTA) is blocked after loading', async () => {
     await load(tab(), url('rta.test'));
     await waitFor(() => isBlockedPage(tab()), 6000, 'page-signal block');
@@ -198,6 +212,9 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
     w.win.restore();
     w.win.focus();
     await sleep(300);
+    // Windows refuses foreground focus while the user is working in another app.
+    // Without focus the tracker correctly records nothing, so the check can't run.
+    if (!w.win.isFocused()) throw new SkipError('window could not take foreground focus (user active in another app)');
     // An unattended test machine is genuinely idle (no input), which the tracker
     // correctly excludes. Raise the threshold so this test exercises the rest of
     // the path; idle exclusion itself is covered by tracker unit tests.
@@ -255,14 +272,15 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
   });
 
   server.close();
-  const passed = results.filter((r) => r.ok).length;
+  const passed = results.filter((r) => r.ok && !r.skipped).length;
+  const skipped = results.filter((r) => r.skipped).length;
   const report = [
     `Focus Browser E2E self-test — ${new Date().toISOString()}`,
     `Electron ${process.versions.electron} / Chromium ${process.versions.chrome}`,
     '',
-    ...results.map((r) => `${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? `  — ${r.detail}` : ''}`),
+    ...results.map((r) => `${r.skipped ? 'SKIP' : r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? `  — ${r.detail}` : ''}`),
     '',
-    `${passed}/${results.length} passed`,
+    `${passed}/${results.length} passed${skipped ? `, ${skipped} skipped` : ''}`,
   ].join('\n');
   writeFileSync(join(outDir, 'report.txt'), report);
   console.log(report);
@@ -271,5 +289,6 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
 
 export function prepareSelfTest(outDir: string): void {
   app.setPath('userData', join(outDir, 'profile'));
-  app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.test 127.0.0.1');
+  // Test hosts (and the one real adult domain used to test the UT1 list) resolve locally.
+  app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.test 127.0.0.1, MAP redgifs.com 127.0.0.1');
 }

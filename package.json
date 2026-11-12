@@ -14,7 +14,11 @@
                     "typecheck":  "tsc --noEmit -p tsconfig.json",
                     "test":  "vitest run",
                     "dist":  "npm run build \u0026\u0026 electron-builder --win nsis",
-                    "e2e":  "npm run build \u0026\u0026 node scripts/e2e.mjs"
+                    "e2e":  "npm run build \u0026\u0026 node scripts/e2e.mjs",
+                    "test:tz":  "node scripts/test-tz.mjs",
+                    "perf":  "npm run build \u0026\u0026 node scripts/perf.mjs",
+                    "icon":  "electron scripts/make-icon.cjs",
+                    "data:ut1":  "node scripts/build-domain-db.mjs"
                 },
     "devDependencies":  {
                             "@types/node":  "26.6.6",
@@ -45,13 +49,17 @@
                   "win":  {
                               "target":  [
                                              "nsis"
-                                         ]
+                                         ],
+                              "icon":  "build/icon.png"
                           },
                   "nsis":  {
                                "oneClick":  false,
                                "perMachine":  false,
                                "allowToChangeInstallationDirectory":  true
-                           }
+                           },
+                  "asarUnpack":  [
+                                     "dist/data/generated/**"
+                                 ]
               },
     "allowScripts":  {
                          "esbuild@0.28.2":  true,

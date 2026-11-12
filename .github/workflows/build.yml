@@ -29,6 +29,16 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      # Website category list: UT1 blacklists (Université Toulouse Capitole), CC BY-SA 4.0.
+      - name: Build domain category database
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\ut1" | Out-Null
+          Invoke-WebRequest -Uri 'https://dsi.ut-capitole.fr/blacklists/download/blacklists.tar.gz' -OutFile "$env:RUNNER_TEMP\ut1\blacklists.tar.gz"
+          # Symlinked English aliases can't be created on Windows; the real folders extract fine.
+          tar -xzf "$env:RUNNER_TEMP\ut1\blacklists.tar.gz" -C "$env:RUNNER_TEMP\ut1"; $global:LASTEXITCODE = 0
+          node scripts/build-domain-db.mjs "$env:RUNNER_TEMP\ut1\blacklists"
+
       - name: Build
         run: |
           node scripts/build-main.mjs

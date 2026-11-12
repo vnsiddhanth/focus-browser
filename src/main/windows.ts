@@ -11,6 +11,8 @@ import {
   type WebContents,
 } from 'electron';
 import type { FocusState, TabInfo, WindowState } from '../shared/model';
+import { join } from 'node:path';
+import { mark } from './perf';
 import { CHROME_PAGE, internalUrl, isInternalUrl, NEW_TAB_URL, resolveInput } from './urls';
 
 const CHROME_HEIGHT = 84; // tab strip (40) + toolbar (44)
@@ -74,6 +76,7 @@ export class FocusWindow {
       minWidth: 520,
       minHeight: 400,
       title: opts.isPrivate ? 'Focus Browser — Private' : 'Focus Browser',
+      icon: join(__dirname, '..', 'icon.png'), // dist/main -> dist/icon.png
       backgroundColor: opts.isPrivate ? '#1d1b2e' : '#f6f6f4',
       show: false,
       // Chrome-style: no OS title bar; the tab strip is the title bar and
@@ -100,6 +103,7 @@ export class FocusWindow {
     this.chrome.webContents.on('before-input-event', (e, input) => this.onKey(e, input));
     this.chrome.webContents.once('did-finish-load', () => {
       this.win.show();
+      mark('window-shown');
       this.pushState();
     });
 
@@ -169,7 +173,7 @@ export class FocusWindow {
     wc.on('page-favicon-updated', (_e, favicons) => { tab.favicon = favicons[0] ?? null; changed(); });
     wc.on('did-navigate', () => { tab.favicon = null; this.host.onNavigated(tab, this); changed(); });
     wc.on('did-navigate-in-page', (_e, _url, isMainFrame) => { if (isMainFrame) { this.host.onNavigated(tab, this); changed(); } });
-    wc.on('did-finish-load', () => this.host.onPageLoaded(tab, this));
+    wc.on('did-finish-load', () => { mark('first-page-loaded'); this.host.onPageLoaded(tab, this); });
     wc.on('audio-state-changed', changed);
     wc.on('zoom-changed', (_e, dir) => {
       wc.setZoomLevel(Math.max(-5, Math.min(5, wc.getZoomLevel() + (dir === 'in' ? 0.5 : -0.5))));

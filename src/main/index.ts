@@ -2,12 +2,17 @@ import { app, Menu, protocol } from 'electron';
 import { join } from 'node:path';
 import { FocusApp } from './app';
 import { registerIpc } from './ipc';
+import { mark } from './perf';
 import { prepareSelfTest, runSelfTest } from './selftest';
+
+mark('main-module-loaded');
 
 // `npm run e2e` sets FOCUS_SELFTEST to an output directory: isolated profile,
 // offline test hosts, automated checks, then exit with the result.
 const selfTestDir = process.env.FOCUS_SELFTEST;
 if (selfTestDir) prepareSelfTest(selfTestDir);
+// Benchmarks (scripts/perf.mjs) use their own profile, never the user's.
+if (process.env.FOCUS_USER_DATA) app.setPath('userData', process.env.FOCUS_USER_DATA);
 
 // focus:// hosts the browser's own UI. Registered before 'ready' so it behaves
 // like a secure, standard origin (fetch, CSP, storage).
@@ -43,11 +48,13 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   void app.whenReady().then(() => {
+    mark('app-ready');
     // dist/main/index.js -> app root is two levels up.
     const root = join(__dirname, '..', '..');
     focusApp = new FocusApp(app.getPath('userData'), root);
     registerIpc(focusApp);
     focusApp.start();
+    mark('services-ready');
     const ms = Math.round(performance.now() - startMark);
     // Cold-start measurement for docs/TESTING.md: process start -> services ready.
     console.log(`[focus] services ready in ${ms} ms (process uptime ${Math.round(process.uptime() * 1000)} ms)`);
