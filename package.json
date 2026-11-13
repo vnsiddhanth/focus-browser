@@ -18,6 +18,7 @@
                     "test:tz":  "node scripts/test-tz.mjs",
                     "perf":  "npm run build \u0026\u0026 node scripts/perf.mjs",
                     "icon":  "electron scripts/make-icon.cjs",
+                    "shortcut":  "electron scripts/make-shortcut.cjs",
                     "data:ut1":  "node scripts/build-domain-db.mjs"
                 },
     "devDependencies":  {
@@ -50,7 +51,7 @@
                               "target":  [
                                              "nsis"
                                          ],
-                              "icon":  "build/icon.png"
+                              "icon":  "build/icon.ico"
                           },
                   "nsis":  {
                                "oneClick":  false,

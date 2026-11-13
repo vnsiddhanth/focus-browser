@@ -76,7 +76,8 @@ export class FocusWindow {
       minWidth: 520,
       minHeight: 400,
       title: opts.isPrivate ? 'Focus Browser — Private' : 'Focus Browser',
-      icon: join(__dirname, '..', 'icon.png'), // dist/main -> dist/icon.png
+      // dist/main -> dist/icon.*; Windows wants .ico for crisp taskbar sizes.
+      icon: join(__dirname, '..', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
       backgroundColor: opts.isPrivate ? '#1d1b2e' : '#f6f6f4',
       show: false,
       // Chrome-style: no OS title bar; the tab strip is the title bar and

@@ -30,3 +30,4 @@ await build({
 mkdirSync('dist/data', { recursive: true });
 cpSync('data', 'dist/data', { recursive: true });
 cpSync('build/icon.png', 'dist/icon.png');
+cpSync('build/icon.ico', 'dist/icon.ico');
