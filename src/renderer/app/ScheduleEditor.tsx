@@ -2,6 +2,7 @@ import type { DayPolicy, TimeWindow, WeeklySchedule } from '../../shared/model';
 import { WEEKDAY_LABELS } from '../../shared/model';
 import { dayBlocksAt } from '../../main/engine/schedule';
 import { inputToMinute, minuteToInput } from '../lib/format';
+import { describeDay } from '../lib/scheduleText';
 import { IconClose, IconPlus } from '../lib/icons';
 
 /** Renders a day as allowed/blocked segments on a 24-hour bar. */
@@ -23,20 +24,33 @@ export function DayTimeline({ policy }: { policy: DayPolicy }) {
   );
 }
 
-/** Week overview: 7 rows x 24 hours, blocked hours highlighted. */
+const HOUR_LABELS: Record<number, string> = { 0: '12a', 6: '6a', 12: '12p', 18: '6p' };
+
+/** Week overview: 7 rows x 24 hours, blocked hours highlighted, the current hour outlined. */
 export function WeekGrid({ schedule }: { schedule: WeeklySchedule }) {
+  const now = new Date();
+  const today = (now.getDay() + 6) % 7;
+  const hour = now.getHours();
   return (
-    <div className="week-grid" aria-label="Weekly schedule overview">
-      <span />
-      {Array.from({ length: 24 }, (_, h) => <span key={h} className="lbl" style={{ justifyContent: 'center' }}>{h % 6 === 0 ? h : ''}</span>)}
-      {schedule.map((day, d) => (
-        <div key={d} style={{ display: 'contents' }}>
-          <span className="lbl">{WEEKDAY_LABELS[d]!.slice(0, 3)}</span>
-          {Array.from({ length: 24 }, (_, h) => (
-            <span key={h} className={`cell ${dayBlocksAt(day, h * 60 + 30) ? 'block' : 'allow'}`} title={`${WEEKDAY_LABELS[d]} ${h}:00`} />
-          ))}
-        </div>
-      ))}
+    <div>
+      <div className="week-grid" role="img" aria-label="Weekly schedule: blocked hours are shaded">
+        <span />
+        {Array.from({ length: 24 }, (_, h) => <span key={h} className="lbl hour">{HOUR_LABELS[h] ?? ''}</span>)}
+        {schedule.map((day, d) => (
+          <div key={d} style={{ display: 'contents' }}>
+            <span className={`lbl ${d === today ? 'today' : ''}`}>{WEEKDAY_LABELS[d]!.slice(0, 3)}</span>
+            {Array.from({ length: 24 }, (_, h) => (
+              <span key={h} className={`cell ${dayBlocksAt(day, h * 60 + 30) ? 'block' : 'allow'} ${d === today && h === hour ? 'now' : ''}`}
+                title={`${WEEKDAY_LABELS[d]} ${HOUR_LABELS[h] ?? `${h % 12 || 12}${h < 12 ? 'a' : 'p'}`}: ${dayBlocksAt(day, h * 60 + 30) ? 'blocked' : 'allowed'}`} />
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="grid-legend">
+        <span><i className="sw allow" />Allowed</span>
+        <span><i className="sw block" />Blocked</span>
+        <span><i className="sw now" />Now</span>
+      </div>
     </div>
   );
 }
@@ -49,11 +63,10 @@ export function ScheduleEditor({ value, onChange }: { value: WeeklySchedule; onC
   return (
     <div className="sched">
       <div className="row wrap" style={{ gap: 6 }}>
-        <span className="faint" style={{ fontSize: 12.5 }}>Copy Monday to:</span>
-        <button className="btn sm" type="button" onClick={() => copyTo(0, [1, 2, 3, 4])}>Weekdays</button>
-        <button className="btn sm" type="button" onClick={() => copyTo(0, [1, 2, 3, 4, 5, 6])}>All days</button>
-        <span className="faint" style={{ fontSize: 12.5, marginLeft: 8 }}>Copy Saturday to Sunday:</span>
-        <button className="btn sm" type="button" onClick={() => copyTo(5, [6])}>Copy</button>
+        <span className="faint" style={{ fontSize: 12.5 }}>Set up Monday, then:</span>
+        <button className="btn sm" type="button" onClick={() => copyTo(0, [1, 2, 3, 4])}>Copy to Tue–Fri</button>
+        <button className="btn sm" type="button" onClick={() => copyTo(0, [1, 2, 3, 4, 5, 6])}>Copy to every day</button>
+        <button className="btn sm" type="button" onClick={() => copyTo(5, [6])}>Copy Sat to Sun</button>
       </div>
       {value.map((day, i) => {
         const windows = day.mode === 'windows' ? day.windows : [];
@@ -67,9 +80,9 @@ export function ScheduleEditor({ value, onChange }: { value: WeeklySchedule; onC
                 if (mode === 'windows') setDay(i, { mode, windows: [{ start: 18 * 60, end: 20 * 60, effect: 'allow' }] });
                 else setDay(i, { mode });
               }}>
-              <option value="block_all">Block all day</option>
-              <option value="allow_all">Allow all day</option>
-              <option value="windows">Custom times</option>
+              <option value="block_all">Blocked all day</option>
+              <option value="allow_all">Allowed all day</option>
+              <option value="windows">Only at certain times…</option>
             </select>
             <div className="stack" style={{ gap: 8 }}>
               {day.mode === 'windows' && (
@@ -111,6 +124,7 @@ export function ScheduleEditor({ value, onChange }: { value: WeeklySchedule; onC
                 </div>
               )}
               <DayTimeline policy={day} />
+              <span className="faint" style={{ fontSize: 12 }}>{describeDay(day).replace(/^./, (c) => c.toUpperCase())}</span>
             </div>
           </div>
         );
@@ -119,21 +133,26 @@ export function ScheduleEditor({ value, onChange }: { value: WeeklySchedule; onC
   );
 }
 
-export const PRESET_SCHEDULES: { name: string; schedule: WeeklySchedule }[] = [
-  { name: 'Block all the time', schedule: Array.from({ length: 7 }, () => ({ mode: 'block_all' as const })) },
+export interface SchedulePreset { name: string; detail: string; schedule: WeeklySchedule }
+
+export const PRESET_SCHEDULES: SchedulePreset[] = [
+  { name: 'Always', detail: 'Blocked every day, all day', schedule: Array.from({ length: 7 }, () => ({ mode: 'block_all' as const })) },
   {
-    name: 'Work hours (Mon–Fri 9–6 blocked)',
+    name: 'During work hours',
+    detail: 'Blocked Mon–Fri, 9 AM–6 PM',
     schedule: [
       ...Array.from({ length: 5 }, () => ({ mode: 'windows' as const, windows: [{ start: 540, end: 1080, effect: 'block' as const }] })),
       { mode: 'allow_all' as const }, { mode: 'allow_all' as const },
     ],
   },
   {
-    name: 'Evenings only (6–8 PM)',
+    name: 'Evenings only',
+    detail: 'Allowed 6–8 PM, blocked the rest of the day',
     schedule: Array.from({ length: 7 }, () => ({ mode: 'windows' as const, windows: [{ start: 1080, end: 1200, effect: 'allow' as const }] })),
   },
   {
     name: 'Weekends only',
+    detail: 'Blocked Mon–Fri, allowed Sat & Sun',
     schedule: [...Array.from({ length: 5 }, () => ({ mode: 'block_all' as const })), { mode: 'allow_all' as const }, { mode: 'allow_all' as const }],
   },
 ];

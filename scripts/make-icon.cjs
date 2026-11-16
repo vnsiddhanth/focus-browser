@@ -25,11 +25,16 @@ app.whenReady().then(async () => {
   app.quit();
 });
 
-// Windows uses .ico for taskbar, Start menu and shortcut icons. Each entry is
-// stored as a PNG, which Windows Vista and later accept.
+// Windows uses .ico for taskbar, Start menu and shortcut icons. The 256 px
+// entry is PNG (the usual form); smaller ones are classic 32-bit bitmaps,
+// because some shell code paths read PNG only at 256 px and otherwise fall
+// back to the executable's icon (the Electron logo in development).
 function toIco(img) {
   const sizes = [16, 24, 32, 48, 64, 128, 256];
-  const pngs = sizes.map((s) => img.resize({ width: s, height: s, quality: 'best' }).toPNG());
+  const pngs = sizes.map((s) => {
+    const scaled = img.resize({ width: s, height: s, quality: 'best' });
+    return s >= 256 ? scaled.toPNG() : toDib(scaled.toBitmap(), s);
+  });
   const header = Buffer.alloc(6 + 16 * sizes.length);
   header.writeUInt16LE(0, 0);
   header.writeUInt16LE(1, 2); // type: icon
@@ -46,4 +51,28 @@ function toIco(img) {
     offset += pngs[i].length;
   });
   return Buffer.concat([header, ...pngs]);
+}
+
+// An ICO bitmap entry: BITMAPINFOHEADER (height doubled for the AND mask),
+// bottom-up BGRA pixels with straight alpha, then an all-zero 1-bit AND mask.
+// nativeImage.toBitmap() on Windows gives top-down, premultiplied BGRA.
+function toDib(bgra, s) {
+  const info = Buffer.alloc(40);
+  info.writeUInt32LE(40, 0);
+  info.writeInt32LE(s, 4);
+  info.writeInt32LE(s * 2, 8);
+  info.writeUInt16LE(1, 12); // planes
+  info.writeUInt16LE(32, 14); // bits per pixel
+  const pixels = Buffer.alloc(s * s * 4);
+  for (let y = 0; y < s; y++) {
+    for (let x = 0; x < s; x++) {
+      const src = (y * s + x) * 4;
+      const dst = ((s - 1 - y) * s + x) * 4;
+      const a = bgra[src + 3];
+      for (let c = 0; c < 3; c++) pixels[dst + c] = a ? Math.min(255, Math.round((bgra[src + c] * 255) / a)) : 0;
+      pixels[dst + 3] = a;
+    }
+  }
+  const mask = Buffer.alloc(Math.ceil(s / 32) * 4 * s);
+  return Buffer.concat([info, pixels, mask]);
 }

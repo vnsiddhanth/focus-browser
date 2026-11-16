@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, type ReactNode } from 'react';
-import { invoke } from '../lib/api';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { invoke, on } from '../lib/api';
+import { formatClock } from '../lib/format';
 import {
   IconBan, IconBookmark, IconChart, IconClock, IconDownload, IconHistory, IconPrivacy, IconSettings, IconShield, IconTarget,
 } from '../lib/icons';
@@ -7,7 +8,7 @@ import { navigate, useRoute } from './router';
 import { BlockedPage } from './pages/Blocked';
 import { ErrorPage } from './pages/ErrorPage';
 import { NewTabPage } from './pages/NewTab';
-import type { GeneralSettings } from '../../shared/model';
+import type { FocusState, GeneralSettings } from '../../shared/model';
 
 // Pages opened on every new tab or block (new tab, blocked, error) are in the
 // main chunk. Everything else, including the charting library, loads on demand
@@ -19,24 +20,61 @@ const DashboardPage = lazy(() => import('./pages/Dashboard').then((m) => ({ defa
 const DownloadsPage = lazy(() => import('./pages/Downloads').then((m) => ({ default: m.DownloadsPage })));
 const FocusPage = lazy(() => import('./pages/Focus').then((m) => ({ default: m.FocusPage })));
 const HistoryPage = lazy(() => import('./pages/History').then((m) => ({ default: m.HistoryPage })));
-const OnboardingPage = lazy(() => import('./pages/Onboarding').then((m) => ({ default: m.OnboardingPage })));
 const PrivacyPage = lazy(() => import('./pages/Privacy').then((m) => ({ default: m.PrivacyPage })));
 const SafetyPage = lazy(() => import('./pages/Safety').then((m) => ({ default: m.SafetyPage })));
 const ScreenTimePage = lazy(() => import('./pages/ScreenTime').then((m) => ({ default: m.ScreenTimePage })));
 const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })));
 
-const NAV: { path: string; label: string; icon: ReactNode; title: string }[] = [
-  { path: 'dashboard', label: 'Dashboard', icon: <IconChart size={17} />, title: 'Dashboard' },
-  { path: 'screentime', label: 'Screen time', icon: <IconClock size={17} />, title: 'Screen time' },
-  { path: 'focus', label: 'Focus', icon: <IconTarget size={17} />, title: 'Focus' },
-  { path: 'blocking', label: 'Blocking & schedules', icon: <IconBan size={17} />, title: 'Website blocking' },
-  { path: 'safety', label: 'Content safety', icon: <IconShield size={17} />, title: 'Content safety' },
-  { path: 'history', label: 'History', icon: <IconHistory size={17} />, title: 'History' },
-  { path: 'bookmarks', label: 'Bookmarks', icon: <IconBookmark size={17} />, title: 'Bookmarks' },
-  { path: 'downloads', label: 'Downloads', icon: <IconDownload size={17} />, title: 'Downloads' },
+interface NavItem { path: string; label: string; icon: ReactNode; title: string }
+
+const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
+  {
+    label: 'Overview',
+    items: [
+      { path: 'dashboard', label: 'Today', icon: <IconChart size={17} />, title: 'Today' },
+      { path: 'screentime', label: 'Screen time', icon: <IconClock size={17} />, title: 'Screen time' },
+    ],
+  },
+  {
+    label: 'Stay on track',
+    items: [
+      { path: 'focus', label: 'Focus', icon: <IconTarget size={17} />, title: 'Focus' },
+      { path: 'blocking', label: 'Blocking', icon: <IconBan size={17} />, title: 'Blocking' },
+      { path: 'safety', label: 'Content safety', icon: <IconShield size={17} />, title: 'Content safety' },
+    ],
+  },
+  {
+    label: 'Browser',
+    items: [
+      { path: 'history', label: 'History', icon: <IconHistory size={17} />, title: 'History' },
+      { path: 'bookmarks', label: 'Bookmarks', icon: <IconBookmark size={17} />, title: 'Bookmarks' },
+      { path: 'downloads', label: 'Downloads', icon: <IconDownload size={17} />, title: 'Downloads' },
+    ],
+  },
+];
+const NAV_FOOT: NavItem[] = [
   { path: 'settings', label: 'Settings', icon: <IconSettings size={17} />, title: 'Settings' },
   { path: 'privacy', label: 'Privacy & data', icon: <IconPrivacy size={17} />, title: 'Privacy & data' },
 ];
+const NAV = [...NAV_GROUPS.flatMap((g) => g.items), ...NAV_FOOT];
+
+/** Live focus-session state for the sidebar badge. */
+function useFocusBadge(): string | null {
+  const [state, setState] = useState<FocusState | null>(null);
+  const [snapAt, setSnapAt] = useState(Date.now());
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    void invoke<FocusState>('focus:state').then((s) => { setState(s); setSnapAt(Date.now()); }).catch(() => {});
+    const off = on<FocusState>('focus', (s) => { setState(s); setSnapAt(Date.now()); });
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => { off(); clearInterval(t); };
+  }, []);
+  if (!state) return null;
+  if (state.phase === 'running') return formatClock(Math.max(0, state.plannedMs - state.elapsedMs - (now - snapAt)));
+  if (state.phase === 'paused') return 'Paused';
+  if (state.phase === 'break') return 'Break';
+  return null;
+}
 
 /** Applies the user's theme preference (system / light / dark). */
 function useTheme() {
@@ -50,18 +88,19 @@ function useTheme() {
 
 export function App() {
   const route = useRoute();
+  const focusBadge = useFocusBadge();
   useTheme();
   const current = NAV.find((n) => n.path === route.path);
   useEffect(() => {
-    const titles: Record<string, string> = { newtab: 'New tab', blocked: 'Blocked', error: 'Can’t reach this page', onboarding: 'Welcome' };
-    document.title = titles[route.path] ?? `${current?.title ?? 'Focus Browser'} — Focus Browser`;
+    const titles: Record<string, string> = { newtab: 'New tab', blocked: 'Blocked', error: 'Can’t reach this page', onboarding: 'New tab' };
+    document.title = titles[route.path] ?? current?.title ?? 'Focus Browser';
   }, [route.path, current]);
 
   // Full-bleed pages without the sidebar.
-  if (route.path === 'newtab') return <NewTabPage />;
+  // Setup now lives on the new tab page; old "Welcome" tabs from a restored session show it too.
+  if (route.path === 'newtab' || route.path === 'onboarding') return <NewTabPage />;
   if (route.path === 'blocked') return <BlockedPage params={route.params} />;
   if (route.path === 'error') return <ErrorPage params={route.params} />;
-  if (route.path === 'onboarding') return <Suspense fallback={null}><OnboardingPage /></Suspense>;
 
   let page: ReactNode;
   switch (route.path) {
@@ -81,16 +120,28 @@ export function App() {
   return (
     <div className="shell">
       <nav className="sidebar" aria-label="Focus Browser">
-        <div className="brand"><span className="brand-mark" />Focus</div>
-        {NAV.map((n) => (
-          <button key={n.path} className={`nav-item ${route.path === n.path ? 'active' : ''}`}
-            aria-current={route.path === n.path ? 'page' : undefined} onClick={() => navigate(n.path)}>
-            {n.icon}<span>{n.label}</span>
-          </button>
+        <div className="brand"><span className="brand-mark" />Focus Browser</div>
+        {NAV_GROUPS.map((g) => (
+          <div key={g.label} className="nav-group">
+            <div className="nav-label">{g.label}</div>
+            {g.items.map((n) => <NavButton key={n.path} item={n} active={route.path === n.path} badge={n.path === 'focus' ? focusBadge : null} />)}
+          </div>
         ))}
-        <div className="sidebar-foot faint">Your data stays on this device.</div>
+        <div className="nav-foot">
+          {NAV_FOOT.map((n) => <NavButton key={n.path} item={n} active={route.path === n.path} />)}
+          <div className="sidebar-note faint"><IconPrivacy size={12} />Your data stays on this device</div>
+        </div>
       </nav>
       <main className="content"><Suspense fallback={<div className="faint">Loading…</div>}>{page}</Suspense></main>
     </div>
+  );
+}
+
+function NavButton({ item, active, badge }: { item: NavItem; active: boolean; badge?: string | null }) {
+  return (
+    <button className={`nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => navigate(item.path)}>
+      {item.icon}<span>{item.label}</span>
+      {badge && <span className="nav-badge num">{badge}</span>}
+    </button>
   );
 }

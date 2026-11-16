@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import type { TabInfo, WindowState } from '../../shared/model';
 import { invoke, on } from '../lib/api';
-import { formatClock } from '../lib/format';
+import { formatClock, formatDuration } from '../lib/format';
 import {
-  IconBack, IconClose, IconForward, IconHome, IconLock, IconMask, IconMenu, IconPin, IconPlus, IconReload,
+  IconBack, IconBan, IconChart, IconClock, IconClose, IconForward, IconHome, IconLock, IconMask, IconMenu, IconPin, IconPlus, IconReload,
   IconSearch, IconSpeaker, IconStar, IconTarget, IconWarn,
 } from '../lib/icons';
 
@@ -11,6 +11,24 @@ const isPrivate = new URLSearchParams(location.search).get('private') === '1';
 if (isPrivate) document.documentElement.dataset.theme = 'dark';
 
 type Overlay = null | 'suggest' | 'tabsearch';
+
+interface SiteStatus { host: string; category: string; todayMs: number; limit: { leftMs: number; period: 'day' | 'week'; label: string } | null }
+
+const PAGE_NAMES: Record<string, string> = {
+  dashboard: 'Today', screentime: 'Screen time', focus: 'Focus', blocking: 'Blocking', safety: 'Content safety',
+  history: 'History', bookmarks: 'Bookmarks', downloads: 'Downloads', settings: 'Settings', privacy: 'Privacy & data',
+  about: 'About', newtab: 'New tab', onboarding: 'Welcome',
+};
+
+/** "Today", "Blocking"… for Focus Browser's own pages, or null for web pages and the blocked page. */
+function internalPageName(url: string): string | null {
+  if (!url.startsWith('focus://app/') || url.includes('#/blocked')) return null;
+  const path = (url.split('#/')[1] ?? '').split('?')[0] ?? '';
+  return PAGE_NAMES[path] ?? 'Focus Browser';
+}
+
+const isInternal = (url: string) => url.startsWith('focus://app/');
+const looksLikeAddress = (text: string) => /^[a-z]+:\/\//i.test(text) || /^[^\s]+\.[a-z]{2,}(\/.*)?$/i.test(text) || /^localhost(:\d+)?/i.test(text);
 
 /** Internal pages show an empty address bar, except the blocked page, which shows the URL that was blocked. */
 function displayUrl(url: string): string {
@@ -40,6 +58,17 @@ export function Chrome() {
   const dragId = useRef<number | null>(null);
 
   const active = useMemo(() => state?.tabs.find((t) => t.id === state.activeTabId) ?? null, [state]);
+  const [site, setSite] = useState<SiteStatus | null>(null);
+  const activeUrl = active?.url ?? '';
+  useEffect(() => {
+    if (!/^https?:/.test(activeUrl)) { setSite(null); return; }
+    let live = true;
+    const load = () => void invoke<SiteStatus | null>('site:status', activeUrl).then((s) => { if (live) setSite(s); }).catch(() => {});
+    load();
+    const t = setInterval(load, 30_000);
+    return () => { live = false; clearInterval(t); };
+  }, [activeUrl]);
+  const pageName = active ? internalPageName(active.url) : null;
 
   const setOverlay = useCallback((o: Overlay) => {
     setOverlayState(o);
@@ -79,11 +108,10 @@ export function Chrome() {
     setInput(v);
     setEditing(true);
     setSelected(-1);
-    if (v.trim().length < 2) { setSuggestions([]); if (overlay === 'suggest') setOverlay(null); return; }
-    const s = await invoke<{ url: string; title: string }[]>('suggest', v.trim());
-    setSuggestions(s);
-    if (s.length && overlay !== 'suggest') setOverlay('suggest');
-    if (!s.length && overlay === 'suggest') setOverlay(null);
+    if (!v.trim()) { setSuggestions([]); if (overlay === 'suggest') setOverlay(null); return; }
+    const s = v.trim().length < 2 ? [] : await invoke<{ url: string; title: string }[]>('suggest', v.trim());
+    setSuggestions(s.slice(0, 7));
+    if (overlay !== 'suggest') setOverlay('suggest');
   };
 
   const go = (value: string) => {
@@ -130,6 +158,12 @@ export function Chrome() {
   useEffect(() => setFocusSnapAt(Date.now()), [focus?.elapsedMs, focus?.phase]);
   const liveRemaining = focus?.phase === 'running' ? focusRemaining - (now - focusSnapAt) : focusRemaining;
 
+  // The suggestion list sits directly under the address bar, whatever else is in the toolbar.
+  const suggestPos = () => {
+    const box = omnibox.current?.parentElement?.getBoundingClientRect();
+    return box ? { left: box.left, width: box.width } : undefined;
+  };
+
   const filteredTabs = state?.tabs.filter((t) =>
     !tabQuery || t.title.toLowerCase().includes(tabQuery.toLowerCase()) || t.url.toLowerCase().includes(tabQuery.toLowerCase())) ?? [];
 
@@ -157,7 +191,9 @@ export function Chrome() {
             onContextMenu={(e) => { e.preventDefault(); void invoke('tab:menu', t.id); }}
           >
             <span className="tab-icon">
-              {t.loading ? <span className="spinner" /> : t.favicon ? <img src={t.favicon} alt="" /> : <span className="letter">{(t.title || '?').slice(0, 1).toUpperCase()}</span>}
+              {t.loading ? <span className="spinner" />
+                : isInternal(t.url) ? <span className="brand-dot" aria-hidden />
+                  : t.favicon ? <img src={t.favicon} alt="" /> : <span className="letter">{(t.title || '?').slice(0, 1).toUpperCase()}</span>}
             </span>
             {!t.pinned && <span className="tab-title">{t.title}</span>}
             {t.pinned && <IconPin size={10} className="pin-mark" />}
@@ -197,11 +233,12 @@ export function Chrome() {
             {active?.secure === 'insecure' && <><IconWarn size={13} /><span className="not-secure">Not secure</span></>}
             {active?.secure === 'internal' && <IconTarget size={13} />}
             {(!active || active.secure === 'none') && <IconSearch size={13} />}
+            {active?.secure === 'internal' && pageName && pageName !== 'New tab' && !editing && <span className="page-chip">{pageName}</span>}
           </span>
           <input
             ref={omnibox}
             aria-label="Address and search bar"
-            placeholder="Search or enter address"
+            placeholder={pageName && pageName !== 'New tab' && !editing ? '' : 'Search the web or type an address'}
             value={input}
             spellCheck={false}
             onChange={(e) => void onOmniboxChange(e.target.value)}
@@ -209,6 +246,14 @@ export function Chrome() {
             onFocus={(e) => { setEditing(true); e.target.select(); }}
             onBlur={() => setTimeout(() => { setEditing(false); if (overlay === 'suggest') setOverlay(null); }, 150)}
           />
+          {site && !editing && (site.todayMs >= 60_000 || site.limit) && (
+            <span className={`site-chip ${site.limit && site.limit.leftMs <= 10 * 60_000 ? 'warn' : ''}`}
+              title={`${formatDuration(site.todayMs)} on ${site.host} today${site.limit ? ` · ${formatDuration(site.limit.leftMs)} left of your ${site.limit.period === 'day' ? 'daily' : 'weekly'} ${site.limit.label} limit` : ''}`}>
+              <IconClock size={12} />
+              <span className="num">{formatDuration(site.todayMs)} today</span>
+              {site.limit && <span className="num site-left">· {site.limit.leftMs > 0 ? `${formatDuration(site.limit.leftMs)} left` : 'limit reached'}</span>}
+            </span>
+          )}
           {active && active.zoom !== 100 && (
             <button className="zoom-chip" title="Reset zoom (Ctrl+0)" onClick={() => void invoke('zoom', 0)}>{active.zoom}%</button>
           )}
@@ -236,13 +281,21 @@ export function Chrome() {
           </div>
         )}
 
-        <button className={`focus-pill ${focus?.phase ?? 'idle'}`} onClick={() => void invoke('focus:quick')}
+        <div className="shortcuts">
+          <button className={`tool-btn ${pageName === 'Today' ? 'on' : ''}`} title="Today: your time, limits and what’s blocked" onClick={() => void invoke('open:page', 'dashboard')}>
+            <IconChart size={15} /><span>Today</span>
+          </button>
+          <button className={`tool-btn ${pageName === 'Blocking' ? 'on' : ''}`} title="Block sites and set time limits" onClick={() => void invoke('open:page', 'blocking')}>
+            <IconBan size={15} /><span>Block</span>
+          </button>
+        </div>
+        <button className={`focus-pill ${focus?.phase ?? 'idle'}`} onClick={() => void invoke('open:page', 'focus')}
           title={focus?.phase === 'running' ? `Focus: ${focus.profileName ?? 'session'} running` : 'Start a focus session'}>
           <IconTarget size={15} />
           {focus?.phase === 'running' && <span className="num">{formatClock(Math.max(0, liveRemaining))}</span>}
           {focus?.phase === 'paused' && <span>Paused</span>}
           {focus?.phase === 'break' && <span>Break</span>}
-          {(!focus || focus.phase === 'idle') && <span>Focus</span>}
+          {(!focus || focus.phase === 'idle') && <span>Start focus</span>}
         </button>
         <button className="icon-btn" aria-label="Menu" title="Menu" onClick={() => void invoke('chrome:menu')}><IconMenu /></button>
       </div>
@@ -257,13 +310,20 @@ export function Chrome() {
 
       {overlay && (
         <div className="overlay-backdrop" onMouseDown={() => setOverlay(null)}>
-          {overlay === 'suggest' && suggestions.length > 0 && (
-            <div className="dropdown suggest" role="listbox" onMouseDown={(e) => e.stopPropagation()}>
+          {overlay === 'suggest' && input.trim() && (
+            <div className="dropdown suggest" role="listbox" style={suggestPos()} onMouseDown={(e) => e.stopPropagation()}>
+              <div role="option" aria-selected={selected === -1} className={`dd-item dd-primary ${selected === -1 ? 'sel' : ''}`}
+                onMouseDown={(e) => { e.preventDefault(); go(input); }}>
+                <span className="dd-icon">{looksLikeAddress(input.trim()) ? <IconForward size={14} /> : <IconSearch size={14} />}</span>
+                <span className="dd-title grow">{looksLikeAddress(input.trim()) ? <>Go to <strong>{input.trim()}</strong></> : <>Search the web for <strong>{input.trim()}</strong></>}</span>
+                <span className="dd-hint">Enter</span>
+              </div>
+              {suggestions.length > 0 && <div className="dd-section">From your history and bookmarks</div>}
               {suggestions.map((s, i) => (
                 <div key={s.url} role="option" aria-selected={i === selected} className={`dd-item ${i === selected ? 'sel' : ''}`}
                   onMouseDown={(e) => { e.preventDefault(); go(s.url); }}>
-                  <span className="dd-title">{s.title || s.url}</span>
-                  <span className="dd-url">{s.url}</span>
+                  <span className="dd-icon"><IconClock size={14} /></span>
+                  <span className="dd-text"><span className="dd-title">{s.title || s.url}</span><span className="dd-url">{s.url.replace(/^https?:\/\/(www\.)?/, '')}</span></span>
                 </div>
               ))}
             </div>

@@ -3,7 +3,7 @@
 // In development the app runs as node_modules/electron/dist/electron.exe, whose
 // embedded icon is the Electron logo. Windows takes the taskbar, Alt+Tab and
 // pinned icon from a Start-menu shortcut whose AppUserModelID matches the
-// app's (set in src/main/index.ts), so this shortcut carries our icon and ID.
+// app's (APP_USER_MODEL_ID in src/main/windows.ts), so this shortcut carries our icon and ID.
 // The installed (packaged) app gets the same from its NSIS installer.
 //
 // Run: npm run shortcut   (re-running overwrites the shortcuts)
@@ -11,7 +11,7 @@ const { app, shell } = require('electron');
 const { join } = require('node:path');
 const { existsSync } = require('node:fs');
 
-const APP_ID = 'app.focusbrowser.desktop'; // keep in sync with src/main/index.ts
+const APP_ID = 'app.focusbrowser.desktop.dev'; // the dev ID; keep in sync with APP_USER_MODEL_ID in src/main/windows.ts
 
 app.whenReady().then(() => {
   const root = join(__dirname, '..');

@@ -9,6 +9,13 @@ interface SessionRow { id: number; profile_name: string | null; planned_ms: numb
 
 const DURATIONS = [25, 45, 60, 90];
 
+function profileSummary(p: FocusProfile): string {
+  const items = [...p.categories.map((c) => CATEGORY_LABELS[c]), ...p.domains];
+  const list = items.slice(0, 4).join(', ') + (items.length > 4 ? ` and ${items.length - 4} more` : '');
+  if (!items.length) return p.mode === 'allowlist' ? 'Blocks every site.' : 'Blocks nothing yet — edit the profile to add sites.';
+  return p.mode === 'allowlist' ? `Only ${list} will work.` : `Blocks ${list}.`;
+}
+
 function Ring({ fraction }: { fraction: number }) {
   const r = 96;
   const c = 2 * Math.PI * r;
@@ -41,8 +48,8 @@ function ProfileEditor({ profile, onDone }: { profile: Partial<FocusProfile>; on
         <div className="field">
           <label htmlFor="fp-mode">During focus</label>
           <select id="fp-mode" className="input" value={p.mode} onChange={(e) => setP({ ...p, mode: e.target.value as 'blocklist' | 'allowlist' })}>
-            <option value="blocklist">Block the selected sites</option>
-            <option value="allowlist">Allow only the selected sites</option>
+            <option value="blocklist">Block what I select</option>
+            <option value="allowlist">Allow only what I select</option>
           </select>
         </div>
       </div>
@@ -168,11 +175,12 @@ export function FocusPage() {
     catch (e) { setError(errorMessage(e)); }
   };
 
+  const selected = profiles.data?.find((p) => p.id === profileId) ?? null;
   const today = history.data?.filter((h) => new Date(h.started_at).toDateString() === new Date().toDateString()) ?? [];
 
   return (
     <>
-      <PageHead title="Focus" subtitle="Block distractions for a set time. Pauses don't count as focus time." />
+      <PageHead title="Focus" subtitle="Pick a length, choose what to block, and start. Paused time doesn’t count." />
       <ErrorBanner error={error} />
       <div className="grid two" style={{ alignItems: 'start' }}>
         <section className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, padding: 28 }}>
@@ -191,25 +199,37 @@ export function FocusPage() {
               <button className="btn danger" onClick={() => void act('focus:end')}><IconStop size={14} />End session</button>
             </div>
           ) : (
-            <div className="stack" style={{ width: '100%', alignItems: 'center' }}>
-              <div className="choice" role="radiogroup" aria-label="Duration">
-                {DURATIONS.map((d) => (
-                  <button key={d} role="radio" aria-checked={minutes === d && !custom} className={minutes === d && !custom ? 'on' : ''} onClick={() => { setMinutes(d); setCustom(''); }}>{d} min</button>
-                ))}
-                <input className="input" style={{ width: 92, height: 36 }} placeholder="Custom" aria-label="Custom minutes" inputMode="numeric"
-                  value={custom} onChange={(e) => { const v = e.target.value.replace(/\D/g, ''); setCustom(v); if (Number(v) > 0) setMinutes(Math.min(600, Number(v))); }} />
+            <div className="focus-setup">
+              <div className="field">
+                <span className="field-label">How long?</span>
+                <div className="choice" role="radiogroup" aria-label="Duration">
+                  {DURATIONS.map((d) => (
+                    <button key={d} role="radio" aria-checked={minutes === d && !custom} className={minutes === d && !custom ? 'on' : ''} onClick={() => { setMinutes(d); setCustom(''); }}>{d} min</button>
+                  ))}
+                  <input className={`input choice-input ${custom ? 'on' : ''}`} placeholder="Other" aria-label="Custom minutes" inputMode="numeric"
+                    value={custom} onChange={(e) => { const v = e.target.value.replace(/\D/g, ''); setCustom(v); if (Number(v) > 0) setMinutes(Math.min(600, Number(v))); }} />
+                </div>
               </div>
-              <div className="row wrap" style={{ justifyContent: 'center' }}>
-                <select className="input" aria-label="Focus profile" value={profileId ?? ''} onChange={(e) => setProfileId(e.target.value ? Number(e.target.value) : null)}>
-                  <option value="">No profile (timer only)</option>
+              <div className="field">
+                <label htmlFor="focus-profile" className="field-label">What should be blocked?</label>
+                <select id="focus-profile" className="input" value={profileId ?? ''} onChange={(e) => setProfileId(e.target.value ? Number(e.target.value) : null)}>
+                  <option value="">Nothing — just a timer</option>
                   {profiles.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
-                <select className="input" aria-label="Break length" value={breakMin} onChange={(e) => setBreakMin(Number(e.target.value))}>
-                  {[0, 5, 10, 15, 20].map((b) => <option key={b} value={b}>{b ? `${b} min break` : 'No break'}</option>)}
+                <span className="faint" style={{ fontSize: 12.5 }}>
+                  {selected ? profileSummary(selected)
+                    : profiles.data?.length ? 'Pick a profile to block distractions while you focus.'
+                      : <>To block sites while focusing, <button className="link" onClick={() => setEditing({})}>create a focus profile</button>.</>}
+                </span>
+              </div>
+              <div className="field">
+                <label htmlFor="focus-break" className="field-label">Break afterwards</label>
+                <select id="focus-break" className="input" value={breakMin} onChange={(e) => setBreakMin(Number(e.target.value))}>
+                  {[0, 5, 10, 15, 20].map((b) => <option key={b} value={b}>{b ? `${b} minutes` : 'No break'}</option>)}
                 </select>
               </div>
-              <button className="btn primary" style={{ height: 40, padding: '0 22px' }} onClick={() => void act('focus:start', { profileId, minutes, breakMinutes: breakMin })}>
-                <IconPlay size={14} />Start {minutes}-minute session
+              <button className="btn primary lg" onClick={() => void act('focus:start', { profileId, minutes, breakMinutes: breakMin })}>
+                <IconPlay size={15} />Start {minutes}-minute focus
               </button>
             </div>
           )}
@@ -225,18 +245,14 @@ export function FocusPage() {
             <div key={p.id} className="row" style={{ justifyContent: 'space-between' }}>
               <div>
                 <strong>{p.name}</strong>
-                <div className="faint" style={{ fontSize: 12.5 }}>
-                  {p.mode === 'allowlist' ? 'Only allows ' : 'Blocks '}
-                  {[...p.categories.map((c) => CATEGORY_LABELS[c]), ...p.domains].slice(0, 5).join(', ') || 'nothing yet'}
-                  {p.categories.length + p.domains.length > 5 ? '…' : ''}
-                </div>
+                <div className="faint" style={{ fontSize: 12.5 }}>{profileSummary(p)}</div>
               </div>
               <div className="row">
                 <button className="btn sm" onClick={() => setEditing(p)}>Edit</button>
                 <ConfirmButton label="Delete" confirmLabel="Delete?" className="btn sm danger" onConfirm={async () => { await invoke('profiles:delete', p.id); void profiles.reload(); }} />
               </div>
             </div>
-          )) : <Empty title="No profiles yet">e.g. “Study”: allow docs and course sites, block social media.</Empty>}
+          )) : <Empty title="No profiles yet">A profile says what to block while you focus, e.g. “Study”: block social media and video.</Empty>}
         </section>
       </div>
 

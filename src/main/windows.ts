@@ -1,4 +1,5 @@
 import {
+  app,
   BaseWindow,
   clipboard,
   Menu,
@@ -14,6 +15,29 @@ import type { FocusState, TabInfo, WindowState } from '../shared/model';
 import { join } from 'node:path';
 import { mark } from './perf';
 import { CHROME_PAGE, internalUrl, isInternalUrl, NEW_TAB_URL, resolveInput } from './urls';
+
+// The installed app uses the installer's ID (package.json build.appId). The
+// dev build (electron.exe) gets its own, so the two never share a taskbar
+// group, and so Windows' cached Electron icon for the old dev ID is not reused.
+export const APP_USER_MODEL_ID = app.isPackaged ? 'app.focusbrowser.desktop' : 'app.focusbrowser.desktop.dev';
+const ICON_PATH = join(__dirname, '..', process.platform === 'win32' ? 'icon.ico' : 'icon.png'); // dist/main -> dist/
+
+/**
+ * Windows draws a running app's taskbar button from its app ID, and in dev the
+ * process is electron.exe, so the button showed the Electron logo (and Windows
+ * caches that per app ID). Stamping the icon and relaunch command onto each
+ * window makes the taskbar use our icon regardless of the exe or that cache.
+ */
+function setTaskbarDetails(win: BaseWindow): void {
+  if (process.platform !== 'win32') return;
+  win.setAppDetails({
+    appId: APP_USER_MODEL_ID,
+    appIconPath: ICON_PATH,
+    appIconIndex: 0,
+    relaunchCommand: app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${app.getAppPath()}"`,
+    relaunchDisplayName: 'Focus Browser',
+  });
+}
 
 const CHROME_HEIGHT = 84; // tab strip (40) + toolbar (44)
 const TAB_STRIP_HEIGHT = 40;
@@ -76,8 +100,7 @@ export class FocusWindow {
       minWidth: 520,
       minHeight: 400,
       title: opts.isPrivate ? 'Focus Browser — Private' : 'Focus Browser',
-      // dist/main -> dist/icon.*; Windows wants .ico for crisp taskbar sizes.
-      icon: join(__dirname, '..', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+      icon: ICON_PATH,
       backgroundColor: opts.isPrivate ? '#1d1b2e' : '#f6f6f4',
       show: false,
       // Chrome-style: no OS title bar; the tab strip is the title bar and
@@ -85,6 +108,7 @@ export class FocusWindow {
       titleBarStyle: 'hidden',
       titleBarOverlay: titleBarColors(opts.isPrivate),
     });
+    setTaskbarDetails(this.win);
     const onTheme = () => { if (!this.destroyed) this.win.setTitleBarOverlay(titleBarColors(this.isPrivate)); };
     nativeTheme.on('updated', onTheme);
     this.win.on('closed', () => nativeTheme.off('updated', onTheme));

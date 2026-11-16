@@ -90,6 +90,41 @@ export function registerIpc(fa: FocusApp): void {
   handle('window:new', 'chrome', (a) => { fa.openWindow({ isPrivate: !!a }); });
   handle('suggest', 'chrome', (a, { win }) => (win!.isPrivate ? [] : fa.db.suggest(str(a, 500))));
   handle('focus:quick', 'chrome', (_a, { win }) => win!.createTab(internalUrl('focus')));
+  // Toolbar shortcuts to Focus Browser's own pages. Reuses the current tab when
+  // it's already an internal page (e.g. a new tab), otherwise opens a new one.
+  handle('open:page', 'chrome', (a, { win }) => {
+    const page = str(a, 40);
+    if (!['dashboard', 'blocking', 'focus', 'screentime', 'safety', 'settings'].includes(page)) fail('Unknown page');
+    const current = win!.activeTab()?.view.webContents.getURL() ?? '';
+    if (isInternalUrl(current) && !current.includes('#/blocked')) win!.navigate(internalUrl(page));
+    else win!.createTab(internalUrl(page));
+  });
+  // The toolbar's site chip: today's time on the active site and the tightest
+  // time limit that applies to it. Nothing for private windows.
+  handle('site:status', 'chrome', (a, { win }) => {
+    if (win!.isPrivate) return null;
+    const host = normalizeHost(str(a, 8192));
+    if (!host) return null;
+    const site = reportingHost(host);
+    const category = fa.classifier.classify(host).category;
+    const usage = fa.usage.counters(fa.tracker.active());
+    let limit: { leftMs: number; period: 'day' | 'week'; label: string } | null = null;
+    for (const l of fa.db.listLimits()) {
+      if (!l.enabled) continue;
+      const t = l.target;
+      const week = l.period === 'week';
+      let used: number | null = null;
+      if (t.type === 'total') used = week ? usage.weekTotalMs : usage.dayTotalMs;
+      else if (t.type === 'category' && t.value === category) used = (week ? usage.weekByCategory : usage.dayByCategory).get(t.value) ?? 0;
+      else if (t.type === 'domain' && reportingHost(t.value) === site) used = (week ? usage.weekByHost : usage.dayByHost).get(site) ?? 0;
+      if (used === null) continue;
+      const leftMs = Math.max(0, l.limitMinutes * 60_000 - used);
+      if (!limit || leftMs < limit.leftMs) {
+        limit = { leftMs, period: l.period, label: t.type === 'total' ? 'all browsing' : t.type === 'category' ? t.value : site };
+      }
+    }
+    return { host: site, category, todayMs: usage.dayByHost.get(site) ?? 0, limit };
+  });
 
   // ---- Reports ---------------------------------------------------------------------
   handle('report:get', 'app', (a) => {

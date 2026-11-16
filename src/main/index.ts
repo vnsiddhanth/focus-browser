@@ -4,13 +4,20 @@ import { FocusApp } from './app';
 import { registerIpc } from './ipc';
 import { mark } from './perf';
 import { prepareSelfTest, runSelfTest } from './selftest';
+import { APP_USER_MODEL_ID } from './windows';
 
 mark('main-module-loaded');
 
 // `npm run e2e` sets FOCUS_SELFTEST to an output directory: isolated profile,
 // offline test hosts, automated checks, then exit with the result.
 const selfTestDir = process.env.FOCUS_SELFTEST;
-if (selfTestDir) prepareSelfTest(selfTestDir);
+if (selfTestDir) {
+  prepareSelfTest(selfTestDir);
+  // The test window often can't come to the front while someone is using the
+  // PC; Windows then treats it as hidden and Chromium stops painting it, so
+  // screenshots show stale frames. Keep it painting during self-tests only.
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+}
 // Benchmarks (scripts/perf.mjs) use their own profile, never the user's.
 if (process.env.FOCUS_USER_DATA) app.setPath('userData', process.env.FOCUS_USER_DATA);
 
@@ -20,7 +27,7 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'focus', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
 ]);
 
-app.setAppUserModelId('app.focusbrowser.desktop');
+app.setAppUserModelId(APP_USER_MODEL_ID);
 // No default File/Edit/View/Window menu: the toolbar's ⋮ menu replaces it, and
 // all shortcuts are handled per-window (windows.ts onKey). Must run before any
 // window is created.

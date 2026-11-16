@@ -257,6 +257,13 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
     await load(tab(), 'focus://app/app.html#/blocking');
     await sleep(500);
     await shot('06-blocking');
+    // The "Block a website" form, opened the way a user would.
+    await tab().executeJavaScript(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Block a website'))?.click()`);
+    await sleep(400);
+    await shot('06b-blocking-form');
+    await load(tab(), 'focus://app/app.html#/blocking?tab=limits');
+    await sleep(500);
+    await shot('06c-limits');
     await load(tab(), 'focus://app/app.html#/focus');
     await sleep(500);
     await shot('07-focus');
