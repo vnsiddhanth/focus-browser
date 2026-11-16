@@ -80,6 +80,18 @@ export function SettingsPage() {
         </section>
 
         <section className="card">
+          <h2 className="section">Help</h2>
+          <div className="setting-row">
+            <div><div>Welcome guide</div><div className="desc">Show the “How it works” guide and setup again on the next new tab.</div></div>
+            <button className="btn" onClick={() => void save({ general: { onboarded: false } })}>Show it again</button>
+          </div>
+          <div className="setting-row">
+            <div><div>How to use Focus Browser</div><div className="desc">Step-by-step instructions and keyboard shortcuts. Also F1.</div></div>
+            <button className="btn" onClick={() => { location.hash = '#/help'; }}>Open</button>
+          </div>
+        </section>
+
+        <section className="card">
           <h2 className="section">Screen-time tracking</h2>
           <div className="setting-row">
             <div><div>Idle after</div><div className="desc">Time without keyboard or mouse input before time stops counting.</div></div>

@@ -3,6 +3,7 @@ import type { SafetyMode } from '../../../shared/model';
 import { errorMessage, invoke } from '../../lib/api';
 import { IconBan, IconClock, IconShield, IconTarget } from '../../lib/icons';
 import { PRESET_SCHEDULES } from '../ScheduleEditor';
+import { BASICS } from './Help';
 
 const SAFETY: [SafetyMode, string, string][] = [
   ['standard', 'Standard', 'Blocks known adult sites'],
@@ -32,6 +33,7 @@ export function WelcomeSetup({ onDone }: { onDone: () => void }) {
   const [socialLimit, setSocialLimit] = useState(60);
   const [profile, setProfile] = useState(true);
   const [safety, setSafety] = useState<SafetyMode>('standard');
+  const [stage, setStage] = useState<'tour' | 'setup'>('tour');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,12 +58,45 @@ export function WelcomeSetup({ onDone }: { onDone: () => void }) {
     }
   };
 
+  if (stage === 'tour') {
+    return (
+      <section className="card welcome" aria-label="How Focus Browser works">
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div>
+            <div className="welcome-kicker">Welcome to Focus Browser · Step 1 of 2</div>
+            <h2>How it works</h2>
+            <p className="muted">It’s a normal web browser with three extra buttons in the toolbar:</p>
+          </div>
+          <button className="btn ghost sm" disabled={busy} onClick={() => void finish(false)}>Skip</button>
+        </div>
+        <div className="toolbar-demo" aria-hidden>
+          <span className="demo-omni"><IconClock size={12} /> 12m today</span>
+          <span className="demo-btn">Today</span>
+          <span className="demo-btn">Block</span>
+          <span className="demo-btn focus">Start focus</span>
+        </div>
+        <div className="tour-grid">
+          {BASICS.map((b, i) => (
+            <div key={b.title} className="tour-item">
+              <span className="tour-num">{i + 1}</span>
+              <div><strong>{b.title}</strong><p className="muted">{b.text}</p></div>
+            </div>
+          ))}
+        </div>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <span className="faint" style={{ fontSize: 12.5 }}>You can read this again any time: ⋮ menu → How to use (or press F1).</span>
+          <button className="btn primary lg" onClick={() => setStage('setup')}>Next: choose your setup</button>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="card welcome" aria-label="Set up Focus Browser">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
-          <div className="welcome-kicker">Welcome to Focus Browser</div>
-          <h2>Set up in one step</h2>
+          <div className="welcome-kicker">Welcome to Focus Browser · Step 2 of 2</div>
+          <h2>Choose your setup</h2>
           <p className="muted">Tick what you want. Everything stays on this computer, and you can change it all later.</p>
         </div>
         <button className="btn ghost sm" disabled={busy} onClick={() => void finish(false)}>Not now</button>
@@ -93,7 +128,8 @@ export function WelcomeSetup({ onDone }: { onDone: () => void }) {
       </div>
 
       {error && <div className="error-banner">{error}</div>}
-      <div className="row" style={{ justifyContent: 'flex-end' }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <button className="btn" onClick={() => setStage('tour')}>Back</button>
         <button className="btn primary lg" disabled={busy} onClick={() => void finish(true)}>Save and start browsing</button>
       </div>
     </section>

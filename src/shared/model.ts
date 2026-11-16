@@ -248,6 +248,16 @@ export interface DownloadItem {
   startedAt: number;
 }
 
+export const GROUP_COLORS = ['blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange', 'grey'] as const;
+export type GroupColor = (typeof GROUP_COLORS)[number];
+
+export interface TabGroup {
+  id: number;
+  title: string;
+  color: GroupColor;
+  collapsed: boolean;
+}
+
 export interface TabInfo {
   id: number;
   title: string;
@@ -261,6 +271,7 @@ export interface TabInfo {
   secure: 'secure' | 'insecure' | 'internal' | 'none';
   zoom: number;
   progress: number;
+  groupId: number | null;
 }
 
 export interface WindowState {
@@ -268,6 +279,7 @@ export interface WindowState {
   private: boolean;
   activeTabId: number | null;
   tabs: TabInfo[];
+  groups: TabGroup[];
   focus: FocusState;
   bookmarked: boolean;
 }

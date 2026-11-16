@@ -3,13 +3,17 @@ name: Build & test
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write # only used to publish a GitHub Release when a v* tag is pushed
 
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -29,6 +33,9 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Audit shipped dependencies
+        run: npm audit --omit=dev --audit-level=high
+
       # Website category list: UT1 blacklists (Université Toulouse Capitole), CC BY-SA 4.0.
       - name: Build domain category database
         shell: pwsh
@@ -44,19 +51,9 @@ jobs:
           node scripts/build-main.mjs
           npx vite build
 
-      # In-app end-to-end self-test (offline: *.test hosts map to a local server).
-      # Not yet proven on hosted runners, so it reports but does not block the installer.
-      - name: End-to-end self-test
-        continue-on-error: true
+      # In-app end-to-end self-test against the dev build (offline: *.test hosts map to a local server).
+      - name: End-to-end self-test (dev build)
         run: node scripts/e2e.mjs
-
-      - name: Upload E2E report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-report
-          path: out/e2e/
-          if-no-files-found: ignore
 
       - name: Build Windows installer (unsigned)
         run: npx electron-builder --win nsis --x64 --publish never
@@ -67,3 +64,28 @@ jobs:
           name: focus-browser-windows-installer
           path: release/*.exe
           if-no-files-found: error
+
+      # The same self-test, run inside the packaged app the installer ships
+      # (asar, fuses, unpacked data), so packaging problems fail the build.
+      - name: End-to-end self-test (packaged app)
+        shell: pwsh
+        run: |
+          $env:E2E_EXE = (Resolve-Path 'release\win-unpacked\Focus Browser.exe').Path
+          node scripts/e2e.mjs
+
+      - name: Upload E2E reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: out/e2e/
+          if-no-files-found: ignore
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = Get-ChildItem release -Filter '*.exe' | Select-Object -First 1
+          gh release create "${{ github.ref_name }}" "$($exe.FullName)" --title "Focus Browser ${{ github.ref_name }}" --notes-file docs/RELEASE_NOTES.md

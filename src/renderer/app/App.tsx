@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { invoke, on } from '../lib/api';
 import { formatClock } from '../lib/format';
 import {
-  IconBan, IconBookmark, IconChart, IconClock, IconDownload, IconHistory, IconPrivacy, IconSettings, IconShield, IconTarget,
+  IconBan, IconBookmark, IconChart, IconClock, IconDownload, IconHelp, IconHistory, IconPrivacy, IconSettings, IconShield, IconTarget,
 } from '../lib/icons';
 import { navigate, useRoute } from './router';
 import { BlockedPage } from './pages/Blocked';
@@ -18,6 +18,7 @@ const BlockingPage = lazy(() => import('./pages/Blocking').then((m) => ({ defaul
 const BookmarksPage = lazy(() => import('./pages/Bookmarks').then((m) => ({ default: m.BookmarksPage })));
 const DashboardPage = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.DashboardPage })));
 const DownloadsPage = lazy(() => import('./pages/Downloads').then((m) => ({ default: m.DownloadsPage })));
+const HelpPage = lazy(() => import('./pages/Help').then((m) => ({ default: m.HelpPage })));
 const FocusPage = lazy(() => import('./pages/Focus').then((m) => ({ default: m.FocusPage })));
 const HistoryPage = lazy(() => import('./pages/History').then((m) => ({ default: m.HistoryPage })));
 const PrivacyPage = lazy(() => import('./pages/Privacy').then((m) => ({ default: m.PrivacyPage })));
@@ -53,6 +54,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   },
 ];
 const NAV_FOOT: NavItem[] = [
+  { path: 'help', label: 'How to use', icon: <IconHelp size={17} />, title: 'How to use' },
   { path: 'settings', label: 'Settings', icon: <IconSettings size={17} />, title: 'Settings' },
   { path: 'privacy', label: 'Privacy & data', icon: <IconPrivacy size={17} />, title: 'Privacy & data' },
 ];
@@ -114,6 +116,7 @@ export function App() {
     case 'settings': page = <SettingsPage />; break;
     case 'privacy': page = <PrivacyPage />; break;
     case 'about': page = <AboutPage />; break;
+    case 'help': page = <HelpPage />; break;
     default: page = <DashboardPage />;
   }
 

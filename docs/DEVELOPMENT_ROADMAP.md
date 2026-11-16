@@ -34,11 +34,22 @@ The product is now Electron-based (ADR-001). The Chromium-native plan lives in `
 | App icon (window, taskbar, installer) | done | `build/icon.svg` → `npm run icon` |
 | Large-scale categories from the UT1 lists (CC BY-SA 4.0) | done (verified) | 4,796,038 domains in a read-only SQLite file built locally and in CI; attribution in the app. See ADR-005 |
 
+### Day 3–5 (2026-11-13 to 2026-11-16)
+
+| Item | Status | Notes |
+|---|---|---|
+| UX redesign: plain-language schedules, two-step block form, grouped navigation, Today page, browser frame (shortcuts, time chip, search row) | done (verified in e2e screenshots) | |
+| First-run guide + one-step setup on the new tab; How-to page (F1); simplified Content safety | done | Welcome tabs no longer pile up |
+| Tab groups (name, colour, collapse, session restore) | done | e2e check added |
+| Security audit (M9) and Electron fuses | done | SECURITY.md |
+| CI: private GitHub repo, installer artifact, e2e on dev **and** packaged app, Release on `v*` tags | done | RELEASE_GUIDE.md |
+| Real-site load check (YouTube, Wikipedia, GitHub) | done (automated, CI) | Google sign-in and Docs still need a person |
+
 ### Remaining
 
-- Push to GitHub so CI builds the installer; test the installer on a PC without Smart App Control.
-- Tab groups.
-- Manual QA pass on real sites (Google login, YouTube, Docs).
+- Clean-machine install test of the CI installer (checklist in RELEASE_GUIDE.md).
+- Code signing (Azure Trusted Signing or a certificate), then auto-update.
+- Database encryption at rest.
 
 ## Long-term (from the original specification)
 

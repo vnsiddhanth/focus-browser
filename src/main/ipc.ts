@@ -71,6 +71,14 @@ export function registerIpc(fa: FocusApp): void {
   handle('tab:activate', 'chrome', (a, { win }) => win!.activate(int(a, 0, 2 ** 31)));
   handle('tab:move', 'chrome', (a, { win }) => { const o = obj(a); win!.moveTab(int(o.id, 0, 2 ** 31), int(o.index, 0, 1000)); });
   handle('tab:menu', 'chrome', (a, { win }) => win!.showTabMenu(int(a, 0, 2 ** 31)));
+  handle('group:menu', 'chrome', (a, { win }) => win!.showGroupMenu(int(a, 1, 2 ** 31)));
+  handle('group:update', 'chrome', (a, { win }) => {
+    const o = obj(a);
+    win!.updateGroup(int(o.id, 1, 2 ** 31), {
+      title: o.title === undefined ? undefined : str(o.title, 40),
+      collapsed: o.collapsed === undefined ? undefined : bool(o.collapsed),
+    });
+  });
   handle('nav:go', 'chrome', (a, { win }) => win!.navigate(str(a, 8192)));
   handle('nav:back', 'chrome', (_a, { win }) => { const h = win!.activeTab()?.view.webContents.navigationHistory; if (h?.canGoBack()) h.goBack(); });
   handle('nav:forward', 'chrome', (_a, { win }) => { const h = win!.activeTab()?.view.webContents.navigationHistory; if (h?.canGoForward()) h.goForward(); });
@@ -94,7 +102,7 @@ export function registerIpc(fa: FocusApp): void {
   // it's already an internal page (e.g. a new tab), otherwise opens a new one.
   handle('open:page', 'chrome', (a, { win }) => {
     const page = str(a, 40);
-    if (!['dashboard', 'blocking', 'focus', 'screentime', 'safety', 'settings'].includes(page)) fail('Unknown page');
+    if (!['dashboard', 'blocking', 'focus', 'screentime', 'safety', 'settings', 'help'].includes(page)) fail('Unknown page');
     const current = win!.activeTab()?.view.webContents.getURL() ?? '';
     if (isInternalUrl(current) && !current.includes('#/blocked')) win!.navigate(internalUrl(page));
     else win!.createTab(internalUrl(page));

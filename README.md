@@ -6,7 +6,13 @@ A privacy-first desktop browser for Windows that helps you control **which** sit
 
 Built on **Electron 45** (Chromium 156), React and TypeScript, with local SQLite storage. See [docs/DECISIONS.md](docs/DECISIONS.md) for why it is Electron and not a Chromium-source build.
 
-## Run it
+## Install
+
+Download the latest **Focus Browser Setup x.y.z.exe** from the repository's **Releases** page and run it. It isn't code-signed yet: on SmartScreen's warning click **More info → Run anyway**. PCs with Smart App Control on block unsigned apps entirely (see [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md)).
+
+On first launch the new tab shows a short guide to the toolbar and a one-step setup. **F1** opens the how-to at any time.
+
+## Run it from source
 
 Requirements: Windows 10/11 and Node.js 24+.
 
@@ -17,7 +23,7 @@ npm start
 
 Or double-click **`Start Focus Browser.cmd`**.
 
-On PCs with Windows Smart App Control enabled, only this development mode runs. Unsigned packaged builds are blocked until the app is code-signed.
+Development mode runs the Electron binary from `node_modules`, which isn't Authenticode-signed. Smart App Control may allow it based on Microsoft's reputation check, or block it (it started blocking it on the original dev PC on 2026-11-16). If it's blocked, use a PC without Smart App Control, or rely on CI.
 
 ### Website category database (optional but recommended)
 
@@ -32,8 +38,8 @@ See [docs/DECISIONS.md](docs/DECISIONS.md) ADR-005 for the category mapping and 
 ## Test it
 
 ```bat
-npm test          :: 88 unit tests (engines, database, focus, URLs, domain list)
-npm run e2e       :: 19 end-to-end checks inside the real app, with screenshots in out/e2e/
+npm test          :: 101 unit tests (engines, database, focus, URLs, domain list, schedule wording)
+npm run e2e       :: 21 end-to-end checks inside the real app, with screenshots in out/e2e/
 ```
 
 ## Build the installer
@@ -42,13 +48,14 @@ npm run e2e       :: 19 end-to-end checks inside the real app, with screenshots 
 npm run dist      :: release/Focus Browser Setup <version>.exe (unsigned)
 ```
 
-On a PC with Smart App Control on, this step fails: electron-builder must run the unsigned installer it just created. The GitHub Actions workflow in `.github/workflows/build.yml` builds the installer on a clean Windows runner instead. Without a code-signing certificate, Windows SmartScreen shows an "unknown publisher" warning when the installer runs.
+On a PC with Smart App Control on, this step fails: electron-builder must run the unsigned installer it just created. CI builds it instead: every push to `main` uploads the installer as a workflow artifact (after testing both the dev and the packaged app), and pushing a `v*` tag publishes a GitHub Release. See [docs/RELEASE_GUIDE.md](docs/RELEASE_GUIDE.md).
 
 ## What's in it
 
 | Area | Status |
 |---|---|
-| Tabs, windows, private windows, address bar and search, back/forward/reload/home, find, zoom, print, full screen, context menus, keyboard shortcuts, pin/duplicate/reorder/search tabs, reopen closed tab, session restore | ✅ |
+| Tabs, tab groups (name, colour, collapse), windows, private windows, address bar and search, back/forward/reload/home, find, zoom, print, full screen, context menus, keyboard shortcuts, pin/duplicate/reorder/search tabs, reopen closed tab, session restore | ✅ |
+| First-run guide and one-step setup on the new tab; How-to page (F1); toolbar shortcuts (Today, Block, Start focus) and time-on-site chip | ✅ |
 | History (search, delete), bookmarks (folders), downloads (progress, pause, cancel), site permissions (camera, mic, location, notifications), pop-up blocking | ✅ |
 | Screen time per site and category; today, yesterday, this or last week, last 7 or 30 days, this or last month, custom range; visits, average session, first and last visit, peak hours | ✅ |
 | Weekly schedules per website and per category: each day independent, multiple allow and block windows, copy days, templates | ✅ |
@@ -57,7 +64,7 @@ On a PC with Smart App Control on, this step fails: electron-builder must run th
 | Focus sessions (25/45/60/90/custom, pause, breaks), profiles (allowlist or blocklist), recurring schedules, history | ✅ |
 | Content safety: 4.8 M-domain local category list (UT1, CC BY-SA 4.0) + 758 curated, adult self-label detection, SafeSearch enforcement, allowlist, corrections | ✅ |
 | On-device image NSFW detection | ❌ Not yet (ADR-004) |
-| Tab groups, extensions, Safe Browsing, DRM video | ❌ Not yet |
+| Extensions, Safe Browsing, DRM video, code signing, auto-update | ❌ Not yet |
 
 ## Layout
 

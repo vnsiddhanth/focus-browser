@@ -15,8 +15,8 @@ import {
 import { existsSync, readFileSync } from 'node:fs';
 import { join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { CategoryKey, DownloadItem, FocusState, RuleTarget, Verdict } from '../shared/model';
-import { CATEGORY_LABELS } from '../shared/model';
+import type { CategoryKey, DownloadItem, FocusState, RuleTarget, TabGroup, Verdict } from '../shared/model';
+import { CATEGORY_LABELS, GROUP_COLORS } from '../shared/model';
 import { FocusDb, localDay } from './db';
 import { DomainList } from './domainList';
 import { Classifier, classifyPageSignals, parseOverrides, type DomainDatabase } from './engine/classifier';
@@ -34,7 +34,7 @@ const PRIVATE_PARTITION = 'focus-private';
 const TICK_MS = 5_000;
 
 interface SavedSession {
-  windows: { tabs: { url: string; pinned: boolean }[]; activeIndex: number }[];
+  windows: { tabs: { url: string; pinned: boolean; groupId?: number | null }[]; activeIndex: number; groups?: TabGroup[] }[];
 }
 
 export class FocusApp implements WindowHost {
@@ -456,8 +456,9 @@ export class FocusApp implements WindowHost {
 
   saveSessionNow(): void {
     const windows = [...this.windows].filter((w) => !w.isPrivate && !w.isDestroyed).map((w) => ({
-      tabs: w.tabs.map((t) => ({ url: t.view.webContents.getURL() || NEW_TAB_URL, pinned: t.pinned })),
+      tabs: w.tabs.map((t) => ({ url: t.view.webContents.getURL() || NEW_TAB_URL, pinned: t.pinned, groupId: t.groupId })),
       activeIndex: Math.max(0, w.tabs.findIndex((t) => t.id === w.activeId)),
+      groups: [...w.groups.values()],
     })).filter((w) => w.tabs.length > 0);
     if (windows.length) this.db.setSetting('session', { windows } satisfies SavedSession);
   }
@@ -472,8 +473,11 @@ export class FocusApp implements WindowHost {
     for (const sw of valid) {
       // Restored tabs pass through enforcement like any navigation.
       const tabs = sw.tabs.filter((t) => typeof t.url === 'string' && /^(https?|focus|file):/.test(t.url))
-        .map((t) => ({ url: t.url, pinned: !!t.pinned }));
-      const w = new FocusWindow(this, { isPrivate: false, urls: tabs.length ? tabs : undefined });
+        .map((t) => ({ url: t.url, pinned: !!t.pinned, groupId: typeof t.groupId === 'number' ? t.groupId : null }));
+      const groups = (Array.isArray(sw.groups) ? sw.groups : []).filter((g) =>
+        g && typeof g.id === 'number' && typeof g.title === 'string' && (GROUP_COLORS as readonly string[]).includes(g.color))
+        .map((g) => ({ id: g.id, title: g.title.slice(0, 40), color: g.color, collapsed: !!g.collapsed }));
+      const w = new FocusWindow(this, { isPrivate: false, urls: tabs.length ? tabs : undefined, groups });
       this.windows.add(w);
       const active = w.tabs[sw.activeIndex];
       if (active) w.activate(active.id);
@@ -609,10 +613,10 @@ export class FocusApp implements WindowHost {
       { label: 'New window', accelerator: 'CmdOrCtrl+N', click: () => this.openWindow({ isPrivate: false }) },
       { label: 'New private window', accelerator: 'CmdOrCtrl+Shift+N', click: () => this.openWindow({ isPrivate: true }) },
       { type: 'separator' },
-      { label: 'Dashboard', click: open('dashboard') },
+      { label: 'Today', click: open('dashboard') },
       { label: 'Screen time', click: open('screentime') },
       { label: 'Focus', click: open('focus') },
-      { label: 'Website blocking', click: open('blocking') },
+      { label: 'Blocking', click: open('blocking') },
       { label: 'Content safety', click: open('safety') },
       { type: 'separator' },
       { label: 'History', accelerator: 'CmdOrCtrl+H', click: open('history') },
@@ -628,6 +632,7 @@ export class FocusApp implements WindowHost {
       { type: 'separator' },
       { label: 'Settings', click: open('settings') },
       { label: 'Privacy & data', click: open('privacy') },
+      { label: 'How to use Focus Browser', accelerator: 'F1', click: open('help') },
       { label: 'About Focus Browser', click: open('about') },
       { type: 'separator' },
       { label: 'Exit', click: () => app.quit() },

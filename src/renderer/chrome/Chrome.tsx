@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import type { TabInfo, WindowState } from '../../shared/model';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import type { TabGroup, TabInfo, WindowState } from '../../shared/model';
 import { invoke, on } from '../lib/api';
 import { formatClock, formatDuration } from '../lib/format';
 import {
@@ -17,7 +17,7 @@ interface SiteStatus { host: string; category: string; todayMs: number; limit: {
 const PAGE_NAMES: Record<string, string> = {
   dashboard: 'Today', screentime: 'Screen time', focus: 'Focus', blocking: 'Blocking', safety: 'Content safety',
   history: 'History', bookmarks: 'Bookmarks', downloads: 'Downloads', settings: 'Settings', privacy: 'Privacy & data',
-  about: 'About', newtab: 'New tab', onboarding: 'Welcome',
+  about: 'About', newtab: 'New tab', onboarding: 'New tab', help: 'How to use',
 };
 
 /** "Today", "Blocking"… for Focus Browser's own pages, or null for web pages and the blocked page. */
@@ -51,6 +51,7 @@ export function Chrome() {
   const [findResult, setFindResult] = useState<{ active: number; matches: number } | null>(null);
   const [tabQuery, setTabQuery] = useState('');
   const [popupNotice, setPopupNotice] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const omnibox = useRef<HTMLInputElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
@@ -87,6 +88,7 @@ export function Chrome() {
       on<string>('command', (cmd) => {
         if (cmd === 'focus-omnibox') { omnibox.current?.focus(); omnibox.current?.select(); }
         if (cmd === 'find') { setFindOpen(true); setTimeout(() => findInput.current?.select(), 0); }
+        if (cmd.startsWith('rename-group:')) setRenaming(Number(cmd.split(':')[1]));
         if (cmd === 'tab-search') { setTabQuery(''); setOverlay('tabsearch'); setTimeout(() => tabSearchInput.current?.focus(), 0); }
       }),
     ];
@@ -171,13 +173,24 @@ export function Chrome() {
     <div className={`chrome ${isPrivate ? 'private' : ''}`}>
       <div className="tabstrip" role="tablist" aria-label="Tabs">
         {isPrivate && <div className="private-badge" title="Private window: history and screen time are not saved"><IconMask size={15} /> Private</div>}
-        {state?.tabs.map((t) => (
+        {state?.tabs.map((t, i) => {
+          const group = t.groupId !== null ? state.groups.find((g) => g.id === t.groupId) : undefined;
+          const firstInGroup = !!group && state.tabs[i - 1]?.groupId !== t.groupId;
+          const lastInGroup = !!group && state.tabs[i + 1]?.groupId !== t.groupId;
+          return (
+          <Fragment key={t.id}>
+          {group && firstInGroup && (
+            <GroupChip group={group} count={state.tabs.filter((x) => x.groupId === group.id).length} renaming={renaming === group.id}
+              onRenamed={(title) => { setRenaming(null); if (title !== null) void invoke('group:update', { id: group.id, title }); }}
+              onRename={() => setRenaming(group.id)} />
+          )}
+          {!(group?.collapsed) && (
           <div
             key={t.id}
             role="tab"
             aria-selected={t.id === state.activeTabId}
             tabIndex={0}
-            className={`tab ${t.id === state.activeTabId ? 'active' : ''} ${t.pinned ? 'pinned' : ''}`}
+            className={`tab ${t.id === state.activeTabId ? 'active' : ''} ${t.pinned ? 'pinned' : ''} ${group ? `grouped g-${group.color}` : ''} ${lastInGroup ? 'group-end' : ''}`}
             title={t.title}
             draggable
             onDragStart={() => { dragId.current = t.id; }}
@@ -205,7 +218,10 @@ export function Chrome() {
               </button>
             )}
           </div>
-        ))}
+          )}
+          </Fragment>
+          );
+        })}
         <button className="icon-btn newtab" aria-label="New tab (Ctrl+T)" title="New tab (Ctrl+T)" onClick={() => void invoke('tab:new')}>
           <IconPlus size={16} />
         </button>
@@ -351,5 +367,32 @@ export function Chrome() {
         </div>
       )}
     </div>
+  );
+}
+
+/** The coloured label in front of a tab group: click to collapse/expand, double-click to rename, right-click for options. */
+function GroupChip({ group, count, renaming, onRename, onRenamed }: {
+  group: TabGroup; count: number; renaming: boolean; onRename: () => void; onRenamed: (title: string | null) => void;
+}) {
+  const [text, setText] = useState(group.title);
+  useEffect(() => { if (renaming) setText(group.title); }, [renaming, group.title]);
+  if (renaming) {
+    return (
+      <input className={`group-chip editing g-${group.color}`} autoFocus value={text} placeholder="Name this group" aria-label="Group name" maxLength={40}
+        onChange={(e) => setText(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => { if (e.key === 'Enter') onRenamed(text.trim()); if (e.key === 'Escape') onRenamed(null); }}
+        onBlur={() => onRenamed(text.trim())} />
+    );
+  }
+  return (
+    <button className={`group-chip g-${group.color} ${group.collapsed ? 'collapsed' : ''}`}
+      title={`${group.title || 'Unnamed group'} · ${count} tab${count === 1 ? '' : 's'} · click to ${group.collapsed ? 'expand' : 'collapse'}, right-click for options`}
+      onClick={() => void invoke('group:update', { id: group.id, collapsed: !group.collapsed })}
+      onDoubleClick={onRename}
+      onContextMenu={(e) => { e.preventDefault(); void invoke('group:menu', group.id); }}>
+      {group.title || <span className="group-dot" />}
+      {group.collapsed && <span className="group-count">{count}</span>}
+    </button>
   );
 }

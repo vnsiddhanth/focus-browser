@@ -194,7 +194,10 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
     const seen: string[] = [];
     const ses = tab().session;
     ses.webRequest.onSendHeaders({ urls: ['*://*.google.com/*'] }, (d) => { if (d.resourceType === 'mainFrame') seen.push(d.url); });
-    await load(tab(), 'https://www.google.com/search?q=test');
+    // Only the request matters, not the (slow, sometimes consent-gated) results page.
+    void tab().loadURL('https://www.google.com/search?q=test').catch(() => {});
+    await waitFor(() => seen.some((u) => new URL(u).pathname === '/search'), 20_000, 'a Google search request');
+    tab().stop();
     ses.webRequest.onSendHeaders(null);
     // The redirect means only the rewritten URL is ever sent to the network.
     const searches = seen.filter((u) => new URL(u).pathname === '/search');
@@ -248,6 +251,55 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
     await sleep(300);
     if (fa.db.searchHistory('private.test').length !== before) throw new Error('private visit written to history');
     pw.win.close();
+  });
+
+  await check('real websites load and are not blocked (YouTube, Wikipedia, GitHub)', async () => {
+    const sites = ['https://www.youtube.com/', 'https://en.wikipedia.org/wiki/Web_browser', 'https://github.com/'];
+    const problems: string[] = [];
+    let reached = 0;
+    for (const site of sites) {
+      const wc = tab();
+      void wc.loadURL(site).catch(() => {});
+      try {
+        await waitFor(() => !wc.isLoading() && wc.getURL() !== '', 30_000, `load ${site}`);
+      } catch { /* judged below */ }
+      const now = wc.getURL();
+      if (now.startsWith('focus://app/app.html#/error')) {
+        const code = new URLSearchParams(now.split('?')[1] ?? '').get('code');
+        if (code === '-105' || code === '-106') continue; // no DNS / offline: environment, not the browser
+        problems.push(`${site}: network error ${code}`);
+      } else if (isBlockedPage(wc)) problems.push(`${site}: wrongly blocked (${blockedReason(wc)})`);
+      else if (!wc.getTitle()) problems.push(`${site}: no page title`);
+      else reached++;
+    }
+    if (problems.length) throw new Error(problems.join('; '));
+    if (!reached) throw new SkipError('no internet access');
+  });
+
+  await check('tab groups keep tabs together, collapse, expand and close', async () => {
+    const a = w.createTab(NEW_TAB_URL, { activate: false });
+    const b = w.createTab(NEW_TAB_URL, { activate: false });
+    const c = w.createTab(NEW_TAB_URL, { activate: false });
+    const gid = w.addToNewGroup(a.id);
+    if (gid === null) throw new Error('group not created');
+    w.updateGroup(gid, { title: 'Research' });
+    w.addToGroup(c.id, gid); // c is not next to a: it must move into the group
+    const order = w.tabs.map((t) => t.id);
+    if (Math.abs(order.indexOf(a.id) - order.indexOf(c.id)) !== 1) throw new Error(`group not contiguous: ${order.join(',')}`);
+    if (w.state().groups.find((g) => g.id === gid)?.title !== 'Research') throw new Error('title not stored');
+    await sleep(300);
+    await shot('09-tab-groups');
+    w.activate(b.id);
+    w.updateGroup(gid, { collapsed: true });
+    if (!w.groups.get(gid)?.collapsed) throw new Error('did not collapse');
+    w.activate(a.id);
+    if (w.groups.get(gid)?.collapsed) throw new Error('activating a tab in a collapsed group should expand it');
+    w.removeFromGroup(c.id);
+    if (w.tabs.find((t) => t.id === c.id)?.groupId !== null) throw new Error('remove failed');
+    w.closeGroup(gid);
+    if (w.groups.has(gid) || w.tabs.some((t) => t.id === a.id)) throw new Error('close group failed');
+    w.closeTab(b.id);
+    w.closeTab(c.id);
   });
 
   await check('dashboard renders with real data', async () => {

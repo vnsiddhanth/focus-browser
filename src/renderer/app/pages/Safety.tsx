@@ -5,11 +5,10 @@ import { formatDateTime } from '../../lib/format';
 import { IconShield } from '../../lib/icons';
 import { CategoryTag, Empty, ErrorBanner, PageHead, Toggle, useLoad } from '../components';
 
-const MODES: { mode: SafetyMode; title: string; desc: string }[] = [
-  { mode: 'off', title: 'Off', desc: 'No content-safety filtering.' },
-  { mode: 'standard', title: 'Standard', desc: 'Blocks known adult sites and pages that label themselves as adult. Temporary exceptions allowed.' },
-  { mode: 'strict', title: 'Strict', desc: 'Blocks adult, gambling, dating, drug and violent sites, forces SafeSearch, and disables temporary exceptions.' },
-  { mode: 'custom', title: 'Custom', desc: 'Choose exactly which categories to restrict.' },
+const MODES: { mode: SafetyMode; title: string; desc: string; badge?: string }[] = [
+  { mode: 'standard', title: 'Standard', desc: 'Blocks adult sites. You can allow a site briefly if it’s blocked by mistake.', badge: 'Recommended' },
+  { mode: 'strict', title: 'Strict', desc: 'Also blocks gambling, dating, drugs and violence, forces SafeSearch, and allows no exceptions.' },
+  { mode: 'off', title: 'Off', desc: 'No filtering at all.' },
 ];
 
 interface Classified { host: string; category: CategoryKey; source: string }
@@ -35,23 +34,29 @@ export function SafetyPage() {
 
   return (
     <>
-      <PageHead title="Content safety" subtitle="Local protection against adult and other restricted content. Nothing you browse is sent anywhere for classification." />
+      <PageHead title="Content safety" subtitle="Keep adult and other unwanted content out. Everything is checked on this computer." />
       <ErrorBanner error={error ?? settings.error} />
       {s && (
         <div className="stack" style={{ gap: 16 }}>
           <section className="card stack">
             <div className="row"><IconShield size={18} /><h2 className="section" style={{ margin: 0 }}>Protection level</h2>
-              <span className={`tag ${s.mode === 'off' ? 'bad' : 'good'}`}>{s.mode === 'off' ? 'Protection off' : 'Protection on'}</span></div>
-            <div className="grid three">
+              <span className={`pill ${s.mode === 'off' ? 'bad' : 'good'}`}><i />{s.mode === 'off' ? 'Off' : s.mode === 'custom' ? 'On · custom' : 'On'}</span></div>
+            <div className="option-grid" role="radiogroup" aria-label="Protection level">
               {MODES.map((m) => (
-                <label key={m.mode} className={`option-card ${s.mode === m.mode ? 'on' : ''}`}>
-                  <input type="radio" name="mode" checked={s.mode === m.mode} onChange={() => void update({ mode: m.mode })} />
-                  <div><strong>{m.title}</strong><div className="muted" style={{ fontSize: 12.5 }}>{m.desc}</div></div>
-                </label>
+                <button key={m.mode} type="button" role="radio" aria-checked={s.mode === m.mode} className={`option ${s.mode === m.mode ? 'on' : ''}`}
+                  onClick={() => void update({ mode: m.mode })}>
+                  <strong>{m.title}{m.badge && <span className="tag good" style={{ marginLeft: 8 }}>{m.badge}</span>}</strong><span>{m.desc}</span>
+                </button>
               ))}
             </div>
-            {s.mode !== 'off' && (
-              <div className="field">
+            <div className="setting-row">
+              <div><div>Enforce SafeSearch</div><div className="desc">Hides explicit results on Google, Bing, DuckDuckGo and Brave, and turns on YouTube Restricted Mode.</div></div>
+              <Toggle label="Enforce SafeSearch" checked={s.safeSearch} onChange={(v) => void update({ safeSearch: v })} />
+            </div>
+            <details className="more" open={s.mode === 'custom'}>
+              <summary>Advanced: choose the blocked categories yourself</summary>
+              <div className="field" style={{ marginTop: 10 }}>
+                {s.mode !== 'custom' && <div><button className="btn sm" onClick={() => void update({ mode: 'custom' })}>Switch to custom</button></div>}
                 <span className="field-label">Restricted categories</span>
                 <div className="row wrap" style={{ gap: 6 }}>
                   {SAFETY_CATEGORIES.map((c) => {
@@ -65,20 +70,13 @@ export function SafetyPage() {
                     );
                   })}
                 </div>
-                {s.mode !== 'custom' && <span className="faint" style={{ fontSize: 12 }}>Switch to Custom to choose categories.</span>}
+                {s.mode !== 'custom' && <span className="faint" style={{ fontSize: 12 }}>Categories can be changed in custom mode.</span>}
               </div>
-            )}
-            <div className="setting-row">
-              <div><div>Enforce SafeSearch</div><div className="desc">Google, Bing, DuckDuckGo and Brave Search; YouTube Restricted Mode.</div></div>
-              <Toggle label="Enforce SafeSearch" checked={s.safeSearch} onChange={(v) => void update({ safeSearch: v })} />
-            </div>
-            <div className="setting-row">
-              <div>
-                <div>Image detection <span className="tag">Not available yet</span></div>
-                <div className="desc">On-device image classification is not included in this version. Protection currently uses the local domain database ({info.data?.domains.toLocaleString() ?? '…'} domains{info.data?.list.available ? ', including the UT1 lists (CC BY-SA 4.0)' : ''}) and page signals (adult self-labels, explicit page titles).</div>
-              </div>
-              <Toggle label="Image detection" checked={false} onChange={() => setError('Image detection is not available in this version.')} />
-            </div>
+            </details>
+            <p className="faint" style={{ margin: 0, fontSize: 12.5 }}>
+              How it works: sites are checked against a local list of {info.data?.domains.toLocaleString() ?? '…'} known domains{info.data?.list.available ? ' (including the UT1 lists, CC BY-SA 4.0)' : ''}, plus signals on the page itself.
+              Images aren’t scanned in this version, so no filter catches everything.
+            </p>
           </section>
 
           <div className="grid two" style={{ alignItems: 'start' }}>
@@ -98,7 +96,8 @@ export function SafetyPage() {
             </section>
 
             <section className="card stack">
-              <h2 className="section">Check or correct a website</h2>
+              <h2 className="section">Blocked by mistake?</h2>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>Check how a site is classified and fix it. Fixes apply on this computer only.</p>
               <div className="row">
                 <input className="input grow" placeholder="Website, e.g. reddit.com" value={check} aria-label="Website to check" onChange={(e) => setCheck(e.target.value)} />
                 <button className="btn" disabled={!check.trim()} onClick={async () => {
@@ -142,8 +141,9 @@ export function SafetyPage() {
             </section>
           </div>
 
-          <section className="card">
-            <h2 className="section">Content-safety events</h2>
+          <details className="card more">
+            <summary>Blocked-content log ({events.data?.length ?? 0})</summary>
+            <div style={{ height: 10 }} />
             <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>Only the website, time and type of detection are stored. No page content, images or full URLs.</p>
             {events.data?.length ? (
               <table className="table">
@@ -154,8 +154,8 @@ export function SafetyPage() {
                   ))}
                 </tbody>
               </table>
-            ) : <Empty title="No events" />}
-          </section>
+            ) : <Empty title="Nothing blocked yet" />}
+          </details>
         </div>
       )}
     </>

@@ -9,7 +9,9 @@ const outDir = resolve('out', 'e2e', new Date().toISOString().replace(/[:.]/g, '
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
 
-const child = spawn(electron, ['.'], {
+// E2E_EXE=<path to packaged Focus Browser.exe> tests the installed build instead of the dev build.
+const exe = process.env.E2E_EXE;
+const child = spawn(exe ?? electron, exe ? [] : ['.'], {
   stdio: 'inherit',
   env: { ...process.env, FOCUS_SELFTEST: outDir, ELECTRON_ENABLE_LOGGING: '1' },
 });

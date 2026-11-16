@@ -11,7 +11,7 @@ import {
   type Session,
   type WebContents,
 } from 'electron';
-import type { FocusState, TabInfo, WindowState } from '../shared/model';
+import { GROUP_COLORS, type FocusState, type GroupColor, type TabGroup, type TabInfo, type WindowState } from '../shared/model';
 import { join } from 'node:path';
 import { mark } from './perf';
 import { CHROME_PAGE, internalUrl, isInternalUrl, NEW_TAB_URL, resolveInput } from './urls';
@@ -74,6 +74,7 @@ export interface Tab {
   pinned: boolean;
   favicon: string | null;
   progress: number;
+  groupId: number | null;
   /** The last http(s) URL a blocked page replaced, for "try again". */
   blockedUrl?: string;
 }
@@ -84,6 +85,9 @@ export class FocusWindow {
   readonly isPrivate: boolean;
   readonly session: Session;
   tabs: Tab[] = [];
+  /** Tab groups in this window. A group's tabs are always next to each other in `tabs`. */
+  groups = new Map<number, TabGroup>();
+  private nextGroupId = 1;
   activeId: number | null = null;
   private readonly closedTabs: string[] = [];
   private overlay = false;
@@ -91,7 +95,7 @@ export class FocusWindow {
   private pushScheduled = false;
   private destroyed = false;
 
-  constructor(private readonly host: WindowHost, opts: { isPrivate: boolean; urls?: { url: string; pinned?: boolean }[] }) {
+  constructor(private readonly host: WindowHost, opts: { isPrivate: boolean; urls?: { url: string; pinned?: boolean; groupId?: number | null }[]; groups?: TabGroup[] }) {
     this.isPrivate = opts.isPrivate;
     this.session = host.sessionFor(opts.isPrivate);
     this.win = new BaseWindow({
@@ -137,8 +141,16 @@ export class FocusWindow {
     this.win.on('blur', () => host.onWindowChanged(this));
     this.win.on('closed', () => this.destroy());
 
-    const initial = opts.urls?.length ? opts.urls : [{ url: host.homePage() }];
-    for (const t of initial) this.createTab(t.url, { activate: false, pinned: t.pinned });
+    const initial: { url: string; pinned?: boolean; groupId?: number | null }[] = opts.urls?.length ? opts.urls : [{ url: host.homePage() }];
+    for (const g of opts.groups ?? []) {
+      this.groups.set(g.id, { ...g });
+      this.nextGroupId = Math.max(this.nextGroupId, g.id + 1);
+    }
+    for (const t of initial) {
+      const groupId = t.groupId != null && this.groups.has(t.groupId) ? t.groupId : null;
+      this.createTab(t.url, { activate: false, pinned: t.pinned && groupId === null, groupId });
+    }
+    this.normalizeGroups();
     this.activate(this.tabs[0]!.id);
   }
 
@@ -152,7 +164,7 @@ export class FocusWindow {
     return this.tabs.find((t) => t.id === id);
   }
 
-  createTab(url: string, opts: { activate?: boolean; pinned?: boolean; afterId?: number } = {}): Tab {
+  createTab(url: string, opts: { activate?: boolean; pinned?: boolean; afterId?: number; groupId?: number | null } = {}): Tab {
     const view = new WebContentsView({
       webPreferences: {
         preload: this.host.preloadPath,
@@ -166,7 +178,10 @@ export class FocusWindow {
     });
     view.setBackgroundColor('#ffffff');
     view.setVisible(false);
-    const tab: Tab = { id: view.webContents.id, view, pinned: !!opts.pinned, favicon: null, progress: 0 };
+    // A tab opened next to a grouped tab (e.g. "New tab to the right", links) joins that group.
+    const inherit = opts.afterId !== undefined ? this.tabById(opts.afterId)?.groupId ?? null : null;
+    const groupId = opts.groupId !== undefined ? opts.groupId : inherit;
+    const tab: Tab = { id: view.webContents.id, view, pinned: !!opts.pinned, favicon: null, progress: 0, groupId };
     const afterIdx = opts.afterId !== undefined ? this.tabs.findIndex((t) => t.id === opts.afterId) : -1;
     if (afterIdx >= 0) this.tabs.splice(afterIdx + 1, 0, tab);
     else this.tabs.push(tab);
@@ -231,6 +246,9 @@ export class FocusWindow {
   activate(id: number): void {
     const tab = this.tabById(id);
     if (!tab) return;
+    // Switching to a tab inside a collapsed group opens the group.
+    const group = tab.groupId !== null ? this.groups.get(tab.groupId) : undefined;
+    if (group?.collapsed) group.collapsed = false;
     this.activeId = id;
     for (const t of this.tabs) t.view.setVisible(t.id === id);
     this.layout();
@@ -252,6 +270,7 @@ export class FocusWindow {
       this.win.close();
       return;
     }
+    this.normalizeGroups();
     if (this.activeId === id) this.activate(this.tabs[Math.min(idx, this.tabs.length - 1)]!.id);
     this.host.onWindowChanged(this);
     this.pushState();
@@ -271,7 +290,9 @@ export class FocusWindow {
     const tab = this.tabById(id);
     if (!tab) return;
     tab.pinned = pinned;
+    if (pinned) tab.groupId = null; // pinned tabs live outside groups
     this.sortPinned();
+    this.normalizeGroups();
     this.pushState();
   }
 
@@ -281,12 +302,128 @@ export class FocusWindow {
     const [tab] = this.tabs.splice(from, 1);
     this.tabs.splice(Math.max(0, Math.min(this.tabs.length, toIndex)), 0, tab!);
     this.sortPinned();
+    this.normalizeGroups();
     this.host.onWindowChanged(this);
     this.pushState();
   }
 
   private sortPinned(): void {
     this.tabs = [...this.tabs.filter((t) => t.pinned), ...this.tabs.filter((t) => !t.pinned)];
+  }
+
+  // ---- Tab groups -----------------------------------------------------------
+
+  /** Keeps each group's tabs together (at the group's first position) and drops empty groups. */
+  private normalizeGroups(): void {
+    const out: Tab[] = [];
+    const placed = new Set<number>();
+    for (const t of this.tabs) {
+      if (t.groupId === null || !this.groups.has(t.groupId)) { t.groupId = null; out.push(t); continue; }
+      if (placed.has(t.groupId)) continue;
+      placed.add(t.groupId);
+      out.push(...this.tabs.filter((x) => x.groupId === t.groupId));
+    }
+    this.tabs = out;
+    for (const id of [...this.groups.keys()]) if (!placed.has(id)) this.groups.delete(id);
+  }
+
+  private unusedColor(): GroupColor {
+    const used = new Set([...this.groups.values()].map((g) => g.color));
+    return GROUP_COLORS.find((c) => !used.has(c)) ?? GROUP_COLORS[this.groups.size % GROUP_COLORS.length]!;
+  }
+
+  addToNewGroup(tabId: number): number | null {
+    const tab = this.tabById(tabId);
+    if (!tab) return null;
+    const id = this.nextGroupId++;
+    this.groups.set(id, { id, title: '', color: this.unusedColor(), collapsed: false });
+    tab.pinned = false;
+    tab.groupId = id;
+    this.sortPinned();
+    this.normalizeGroups();
+    this.changed();
+    this.chrome.webContents.send('command', `rename-group:${id}`);
+    return id;
+  }
+
+  addToGroup(tabId: number, groupId: number): void {
+    const tab = this.tabById(tabId);
+    if (!tab || !this.groups.has(groupId)) return;
+    tab.pinned = false;
+    // Join at the end of the group.
+    this.tabs.splice(this.tabs.indexOf(tab), 1);
+    const last = this.tabs.map((t) => t.groupId).lastIndexOf(groupId);
+    this.tabs.splice(last + 1, 0, tab);
+    tab.groupId = groupId;
+    this.sortPinned();
+    this.normalizeGroups();
+    this.changed();
+  }
+
+  removeFromGroup(tabId: number): void {
+    const tab = this.tabById(tabId);
+    if (!tab || tab.groupId === null) return;
+    const groupId = tab.groupId;
+    tab.groupId = null;
+    // Step out just after the rest of the group.
+    this.tabs.splice(this.tabs.indexOf(tab), 1);
+    const last = this.tabs.map((t) => t.groupId).lastIndexOf(groupId);
+    this.tabs.splice(last + 1, 0, tab);
+    this.normalizeGroups();
+    this.changed();
+  }
+
+  updateGroup(groupId: number, patch: { title?: string; color?: GroupColor; collapsed?: boolean }): void {
+    const g = this.groups.get(groupId);
+    if (!g) return;
+    if (patch.title !== undefined) g.title = patch.title.slice(0, 40);
+    if (patch.color !== undefined && (GROUP_COLORS as readonly string[]).includes(patch.color)) g.color = patch.color;
+    if (patch.collapsed !== undefined) {
+      g.collapsed = patch.collapsed;
+      // Collapsing the group that holds the active tab moves to the nearest tab outside it.
+      const active = this.activeTab();
+      if (g.collapsed && active?.groupId === groupId) {
+        const outside = this.tabs.filter((t) => t.groupId !== groupId);
+        if (outside.length) this.activate(outside[0]!.id);
+        else g.collapsed = false;
+      }
+    }
+    this.changed();
+  }
+
+  ungroup(groupId: number): void {
+    for (const t of this.tabs) if (t.groupId === groupId) t.groupId = null;
+    this.groups.delete(groupId);
+    this.changed();
+  }
+
+  closeGroup(groupId: number): void {
+    const ids = this.tabs.filter((t) => t.groupId === groupId).map((t) => t.id);
+    if (ids.length === this.tabs.length) this.createTab(NEW_TAB_URL, { groupId: null });
+    for (const id of ids) this.closeTab(id);
+  }
+
+  showGroupMenu(groupId: number): void {
+    const g = this.groups.get(groupId);
+    if (!g) return;
+    const first = this.tabs.filter((t) => t.groupId === groupId).at(-1);
+    Menu.buildFromTemplate([
+      { label: 'Rename…', click: () => this.chrome.webContents.send('command', `rename-group:${groupId}`) },
+      {
+        label: 'Colour',
+        submenu: GROUP_COLORS.map((c) => ({ label: c[0]!.toUpperCase() + c.slice(1), type: 'radio' as const, checked: g.color === c, click: () => this.updateGroup(groupId, { color: c }) })),
+      },
+      { label: g.collapsed ? 'Expand' : 'Collapse', click: () => this.updateGroup(groupId, { collapsed: !g.collapsed }) },
+      { label: 'New tab in group', click: () => this.createTab(NEW_TAB_URL, { afterId: first?.id, groupId }) },
+      { type: 'separator' },
+      { label: 'Ungroup', click: () => this.ungroup(groupId) },
+      { label: 'Close group', click: () => this.closeGroup(groupId) },
+    ]).popup({ window: this.win });
+  }
+
+  private changed(): void {
+    this.host.onWindowChanged(this);
+    this.pushState();
   }
 
   cycle(delta: number): void {
@@ -343,6 +480,7 @@ export class FocusWindow {
       secure,
       zoom: Math.round(Math.pow(1.2, wc.getZoomLevel()) * 100),
       progress: t.progress,
+      groupId: t.groupId,
     };
   }
 
@@ -354,6 +492,7 @@ export class FocusWindow {
       private: this.isPrivate,
       activeTabId: this.activeId,
       tabs: this.tabs.map((t) => this.tabInfo(t)),
+      groups: [...this.groups.values()],
       focus: this.host.focusState(),
       bookmarked: !!url && this.host.isBookmarked(url),
     };
@@ -408,6 +547,7 @@ export class FocusWindow {
     else if (ctrl && (k === 'l' || k === 'e')) this.chrome.webContents.send('command', 'focus-omnibox');
     else if ((ctrl && k === 'r') || k === 'f5') wc?.reload();
     else if (ctrl && k === 'd') { if (wc) this.host.toggleBookmark(wc.getURL(), wc.getTitle()); this.pushState(); }
+    else if (k === 'f1') this.createTab(internalUrl('help'));
     else if (ctrl && k === 'h') this.createTab(internalUrl('history'));
     else if (ctrl && k === 'j') this.createTab(internalUrl('downloads'));
     else if (ctrl && k === 'f') this.chrome.webContents.send('command', 'find');
@@ -490,6 +630,17 @@ export class FocusWindow {
       { label: 'Reload', click: () => tab.view.webContents.reload() },
       { label: 'Duplicate', click: () => this.duplicateTab(id) },
       { label: tab.pinned ? 'Unpin' : 'Pin', click: () => this.setPinned(id, !tab.pinned) },
+      { type: 'separator' },
+      { label: 'Add to new group', click: () => this.addToNewGroup(id) },
+      ...(this.groups.size > 0 ? [{
+        label: 'Add to group',
+        submenu: [...this.groups.values()].filter((g) => g.id !== tab.groupId).map((g) => ({
+          label: g.title || `Unnamed ${g.color} group`, click: () => this.addToGroup(id, g.id),
+        })),
+        enabled: [...this.groups.values()].some((g) => g.id !== tab.groupId),
+      }] : []),
+      ...(tab.groupId !== null ? [{ label: 'Remove from group', click: () => this.removeFromGroup(id) }] : []),
+      { type: 'separator' },
       { label: tab.view.webContents.isAudioMuted() ? 'Unmute site' : 'Mute site', click: () => { tab.view.webContents.setAudioMuted(!tab.view.webContents.isAudioMuted()); this.pushState(); } },
       { type: 'separator' },
       { label: 'Close', click: () => this.closeTab(id) },
