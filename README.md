@@ -25,6 +25,8 @@ Or double-click **`Start Focus Browser.cmd`**.
 
 Development mode runs the Electron binary from `node_modules`, which isn't Authenticode-signed. Smart App Control may allow it based on Microsoft's reputation check, or block it (it started blocking it on the original dev PC on 2026-11-16). If it's blocked, use a PC without Smart App Control, or rely on CI.
 
+**Testing under WSL (Smart App Control stays on):** install WSL once (`wsl --install` in an admin terminal, then restart), open Ubuntu and run `bash /mnt/c/src/focus-browser/scripts/wsl-run.sh`. It sets up Node.js and Electron's libraries, copies the project into Linux, and starts the app in a normal window. Add `--e2e` to run the end-to-end test instead. The Windows installer, taskbar icon and Windows notifications can't be tested this way.
+
 ### Website category database (optional but recommended)
 
 Without it, the app uses its 758 curated domains. To add about 4.8 million categorised domains from the UT1 lists (CC BY-SA 4.0):
