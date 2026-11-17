@@ -49,7 +49,7 @@ Unsigned builds trigger SmartScreen warnings and are blocked outright by Smart A
 
 1. On ssl.com, buy an **Individual Validation (IV) code signing certificate** (or OV if you have a registered business). Confirm during checkout that they validate applicants from India.
 2. Complete identity validation (government ID; possibly a video call). This usually takes a few days.
-3. **Enroll the certificate in eSigner** and subscribe to an eSigner plan with enough signatures (each release signs about 6 files: the app exe, the installer, the uninstaller and Electron's unsigned DLLs).
+3. **Enroll the certificate in eSigner** and subscribe to an eSigner plan with enough signatures (each release signs about 9 files: `Focus Browser.exe`, the installer, its uninstaller, `elevate.exe` and Electron's unsigned DLLs; Microsoft's `d3dcompiler_47.dll` is already signed and skipped).
 4. In the eSigner enrollment, save the **TOTP secret** (the base32 string behind the QR code). It is shown only once.
 5. Add these secrets in GitHub → repository → Settings → Secrets and variables → Actions:
    - `ES_USERNAME`: SSL.com account username
