@@ -66,6 +66,7 @@ export interface WindowHost {
   onTitle(tab: Tab, win: FocusWindow): void;
   onPageLoaded(tab: Tab, win: FocusWindow): void;
   blockPopups(): boolean;
+  pageVersion(): number;
 }
 
 export interface Tab {
@@ -493,6 +494,7 @@ export class FocusWindow {
       activeTabId: this.activeId,
       tabs: this.tabs.map((t) => this.tabInfo(t)),
       groups: [...this.groups.values()],
+      pageVersion: this.host.pageVersion(),
       focus: this.host.focusState(),
       bookmarked: !!url && this.host.isBookmarked(url),
     };

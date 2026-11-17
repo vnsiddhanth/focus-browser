@@ -64,6 +64,7 @@ On a PC with Smart App Control on, this step fails: electron-builder must run th
 | Daily and weekly limits (site, category, total) with 80%/100% notifications | ✅ |
 | Temporary access (5/10/15/30/custom minutes, expires automatically) | ✅ |
 | Focus sessions (25/45/60/90/custom, pause, breaks), profiles (allowlist or blocklist), recurring schedules, history | ✅ |
+| Page-level classification on mixed sites (YouTube, Reddit, unknown sites): each page is categorised from its content (title, channel, platform category, search terms); click the toolbar chip to correct a channel or site | ✅ |
 | Content safety: 4.8 M-domain local category list (UT1, CC BY-SA 4.0) + 758 curated, adult self-label detection, SafeSearch enforcement, allowlist, corrections | ✅ |
 | On-device image NSFW detection | ❌ Not yet (ADR-004) |
 | Extensions, Safe Browsing, DRM video, code signing, auto-update | ❌ Not yet |

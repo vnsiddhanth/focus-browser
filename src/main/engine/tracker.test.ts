@@ -37,6 +37,17 @@ describe('ActivityTracker', () => {
     expect(sink.durations()).toEqual([['github.com', 60_000], ['youtube.com', 30_000]]);
   });
 
+  it('splits a site into categories when its page content changes, without counting a new visit', () => {
+    tracker.update({ ...base, host: 'youtube.com', category: 'education' }); // a lecture
+    advance(40_000);
+    tracker.update({ ...base, host: 'youtube.com', category: 'entertainment' }); // then a vlog
+    advance(20_000);
+    tracker.flush();
+    expect(sink.segs.map((s) => [s.category, s.endedAt! - s.startedAt, s.newVisit])).toEqual([
+      ['education', 40_000, true], ['entertainment', 20_000, false],
+    ]);
+  });
+
   it('stops counting when the window loses focus (background windows excluded)', () => {
     tracker.update(base);
     advance(10_000);

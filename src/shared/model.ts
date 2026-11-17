@@ -280,6 +280,8 @@ export interface WindowState {
   activeTabId: number | null;
   tabs: TabInfo[];
   groups: TabGroup[];
+  /** Changes when a page's content classification changes. */
+  pageVersion: number;
   focus: FocusState;
   bookmarked: boolean;
 }

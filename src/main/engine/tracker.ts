@@ -122,7 +122,9 @@ export class ActivityTracker {
     const shouldCount = !!i && !!i.host && i.windowFocused && !i.locked && !i.suspended && !this.isIdle(i);
     const seg = this.current;
 
-    if (seg && (!shouldCount || seg.host !== i!.host || seg.isPrivate !== i!.isPrivate)) {
+    // A category change on the same site (a lecture, then a vlog, on YouTube)
+    // closes the segment so each stretch is credited to the right category.
+    if (seg && (!shouldCount || seg.host !== i!.host || seg.category !== i!.category || seg.isPrivate !== i!.isPrivate)) {
       // When idleness ended the stretch, credit time only up to the last input.
       let end = t;
       if (i && !i.locked && !i.suspended && this.isIdle(i)) {

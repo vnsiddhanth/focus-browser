@@ -80,3 +80,19 @@ Adding image classification needs:
 - A model whose license allows commercial use.
 - An evaluation set that is legally sourced. This is a legal gate; see TECHNICAL_ASSESSMENT §7.4.
 - Measured accuracy and latency.
+
+## ADR-006: Page-level ("dynamic") classification for mixed-content sites (2026-11-17)
+
+**Context.** Domain categories are right for most sites but wrong for platforms whose content varies: a JEE physics lecture on YouTube was counted (and blocked) as "Video streaming". Listing every channel or page by hand doesn't scale.
+
+**Decision.** For sites whose domain category is video, social, entertainment or other (and only when the user hasn't fixed the site's category), each page is classified from what it shows (`src/main/engine/pageClassifier.ts`):
+
+1. The user's rule for the creator/channel ("always count Physics Wallah as Education"), set from the toolbar chip.
+2. The platform's own label (YouTube's category), trusted only when it belongs to the video in the address bar.
+3. Weighted keyword scoring over the title, channel, headings, description, keywords and search query; it must be confident (minimum score and share), otherwise the domain category stands.
+
+Signals are read in an isolated world and are plain text; nothing leaves the device. Safety categories are never produced or relaxed by this path.
+
+**Enforcement.** A block that depends only on category (category schedule, focus profile, category limit) is deferred on these sites: the page loads muted, is classified, then is either allowed (audio restored) or replaced by the blocked page, typically within 1–2 s. Site rules and content safety still block before the request is sent. Time is tracked under the page's category; a category change on the same site starts a new segment without counting a new visit.
+
+**Consequences.** A distracting page on a mixed site may be visible for a moment before it's blocked. Keyword lists are English-and-Indian-exam heavy and will need tuning; corrections from the chip fix individual channels immediately.

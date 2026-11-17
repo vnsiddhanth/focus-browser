@@ -12,7 +12,10 @@ if (isPrivate) document.documentElement.dataset.theme = 'dark';
 
 type Overlay = null | 'suggest' | 'tabsearch';
 
-interface SiteStatus { host: string; category: string; todayMs: number; limit: { leftMs: number; period: 'day' | 'week'; label: string } | null }
+interface SiteStatus {
+  host: string; category: string; categoryLabel: string; byContent: boolean; reason: string | null;
+  todayMs: number; limit: { leftMs: number; period: 'day' | 'week'; label: string } | null;
+}
 
 const PAGE_NAMES: Record<string, string> = {
   dashboard: 'Today', screentime: 'Screen time', focus: 'Focus', blocking: 'Blocking', safety: 'Content safety',
@@ -28,6 +31,8 @@ function internalPageName(url: string): string | null {
 }
 
 const isInternal = (url: string) => url.startsWith('focus://app/');
+const PRODUCTIVE = new Set(['education', 'development', 'productivity']);
+const DISTRACTING = new Set(['social', 'entertainment', 'video', 'gaming', 'shopping']);
 const looksLikeAddress = (text: string) => /^[a-z]+:\/\//i.test(text) || /^[^\s]+\.[a-z]{2,}(\/.*)?$/i.test(text) || /^localhost(:\d+)?/i.test(text);
 
 /** Internal pages show an empty address bar, except the blocked page, which shows the URL that was blocked. */
@@ -68,7 +73,7 @@ export function Chrome() {
     load();
     const t = setInterval(load, 30_000);
     return () => { live = false; clearInterval(t); };
-  }, [activeUrl]);
+  }, [activeUrl, state?.pageVersion]);
   const pageName = active ? internalPageName(active.url) : null;
 
   const setOverlay = useCallback((o: Overlay) => {
@@ -262,13 +267,15 @@ export function Chrome() {
             onFocus={(e) => { setEditing(true); e.target.select(); }}
             onBlur={() => setTimeout(() => { setEditing(false); if (overlay === 'suggest') setOverlay(null); }, 150)}
           />
-          {site && !editing && (site.todayMs >= 60_000 || site.limit) && (
-            <span className={`site-chip ${site.limit && site.limit.leftMs <= 10 * 60_000 ? 'warn' : ''}`}
-              title={`${formatDuration(site.todayMs)} on ${site.host} today${site.limit ? ` · ${formatDuration(site.limit.leftMs)} left of your ${site.limit.period === 'day' ? 'daily' : 'weekly'} ${site.limit.label} limit` : ''}`}>
-              <IconClock size={12} />
-              <span className="num">{formatDuration(site.todayMs)} today</span>
+          {site && !editing && (
+            <button type="button" className={`site-chip ${site.limit && site.limit.leftMs <= 10 * 60_000 ? 'warn' : ''} ${PRODUCTIVE.has(site.category) ? 'good' : DISTRACTING.has(site.category) ? 'bad' : ''}`}
+              title={`${site.host} counts as ${site.categoryLabel}${site.reason ? ` (${site.reason})` : ''}. ${formatDuration(site.todayMs)} here today${site.limit ? ` · ${formatDuration(site.limit.leftMs)} left of your ${site.limit.period === 'day' ? 'daily' : 'weekly'} ${site.limit.label} limit` : ''}. Click to change.`}
+              onClick={() => void invoke('site:menu')}>
+              <span className="cat-dot" />
+              <span>{site.categoryLabel}</span>
+              {site.todayMs >= 60_000 && <span className="num site-time">· {formatDuration(site.todayMs)}</span>}
               {site.limit && <span className="num site-left">· {site.limit.leftMs > 0 ? `${formatDuration(site.limit.leftMs)} left` : 'limit reached'}</span>}
-            </span>
+            </button>
           )}
           {active && active.zoom !== 100 && (
             <button className="zoom-chip" title="Reset zoom (Ctrl+0)" onClick={() => void invoke('zoom', 0)}>{active.zoom}%</button>

@@ -11,6 +11,7 @@ import {
   type DownloadItem as ElectronDownload,
   type Session,
   type WebContents,
+  type MenuItemConstructorOptions,
 } from 'electron';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, normalize, resolve, sep } from 'node:path';
@@ -22,6 +23,7 @@ import { DomainList } from './domainList';
 import { Classifier, classifyPageSignals, parseOverrides, type DomainDatabase } from './engine/classifier';
 import { normalizeHost, registrableDomain, reportingHost } from './engine/hosts';
 import { evaluate, usedMsForLimit, type PolicySnapshot, type Site } from './engine/policy';
+import { classifyPage, isContentClassifiable, makeCreatorKey, PAGE_CATEGORIES, type PageSignals, type PageVerdict } from './engine/pageClassifier';
 import { ActivityTracker, DEFAULT_TRACKER_CONFIG } from './engine/tracker';
 import { FocusService } from './services/focus';
 import { Notifier } from './services/notifier';
@@ -53,6 +55,17 @@ export class FocusApp implements WindowHost {
   readonly startedAt = Date.now();
 
   private locked = false;
+  /** Per-tab page classification, keyed by webContents id, valid only for `url`. */
+  private readonly pageVerdicts = new Map<number, { url: string; verdict: PageVerdict | null; channel: string | null }>();
+  /** Tabs let through a category block so their content can be checked; value = audio was muted before. */
+  private readonly pendingPageCheck = new Map<number, boolean>();
+  private readonly pageCheckTimers = new Map<number, NodeJS.Timeout>();
+  private pageChecks = 0;
+
+  /** Bumped whenever a page classification changes, so the toolbar knows to refresh. */
+  pageVersion(): number {
+    return this.pageChecks;
+  }
   private suspended = false;
   private lastMinute = -1;
   private sessionSaveTimer: NodeJS.Timeout | null = null;
@@ -126,6 +139,13 @@ export class FocusApp implements WindowHost {
       const site = this.siteFor(details.url);
       if (!site) return callback({});
       const verdict = this.evaluateSite(site);
+      const wcReq = details.webContents;
+      if (verdict.blocked && isMain && wcReq && !wcReq.isDestroyed() && this.couldPassOnContent(site, verdict)) {
+        // Let it load muted; the page check decides within a couple of seconds.
+        if (!this.pendingPageCheck.has(wcReq.id)) this.pendingPageCheck.set(wcReq.id, wcReq.isAudioMuted());
+        wcReq.setAudioMuted(true);
+        return callback({});
+      }
       if (verdict.blocked) {
         if (isMain) {
           this.recordBlock(site, verdict);
@@ -182,10 +202,108 @@ export class FocusApp implements WindowHost {
 
   // ---- Policy --------------------------------------------------------------------
 
-  siteFor(url: string): Site | null {
+  /**
+   * The site for a URL. With a tab's webContents, a page-level classification
+   * of that exact page (see engine/pageClassifier.ts) replaces the domain's
+   * category for mixed-content sites such as YouTube.
+   */
+  siteFor(url: string, wc?: WebContents): Site | null {
     const host = normalizeHost(url);
     if (!host) return null;
-    return { host, reportingHost: reportingHost(host), category: this.classifier.classify(host).category };
+    const c = this.classifier.classify(host);
+    const site: Site = { host, reportingHost: reportingHost(host), category: c.category };
+    const page = wc ? this.pageVerdicts.get(wc.id) : undefined;
+    if (page?.verdict && sameDocument(page.url, url) && isContentClassifiable(c.category, c.source === 'user')) {
+      site.category = page.verdict.category;
+    }
+    return site;
+  }
+
+  /** The page classification shown in the toolbar chip, if this tab has one. */
+  pageInfo(wc: WebContents): { verdict: PageVerdict | null; channel: string | null; classifiable: boolean } | null {
+    const url = wc.getURL();
+    const host = normalizeHost(url);
+    if (!host) return null;
+    const c = this.classifier.classify(host);
+    const page = this.pageVerdicts.get(wc.id);
+    const fresh = page && sameDocument(page.url, url) ? page : null;
+    return { verdict: fresh?.verdict ?? null, channel: fresh?.channel ?? null, classifiable: isContentClassifiable(c.category, c.source === 'user') };
+  }
+
+  /** The toolbar chip menu: what this page counts as, and how to change it. */
+  showSiteMenu(w: FocusWindow): void {
+    const tab = w.activeTab();
+    if (!tab) return;
+    const wc = tab.view.webContents;
+    const url = wc.getURL();
+    const site = this.siteFor(url, wc);
+    const info = this.pageInfo(wc);
+    if (!site || !info) return;
+    const domainClass = this.classifier.classify(site.host);
+    const choices = PAGE_CATEGORIES.filter((c) => c !== 'other');
+    const label = (c: CategoryKey) => CATEGORY_LABELS[c];
+    const why = info.verdict ? ` (${info.verdict.reason})` : domainClass.source === 'user' ? ' (your choice for this site)' : ' (site default)';
+    const creatorKey = makeCreatorKey(site.reportingHost, info.channel);
+    const rule = creatorKey ? this.creatorRules().get(creatorKey) : undefined;
+    const items: MenuItemConstructorOptions[] = [
+      { label: `Counted as ${label(site.category)}${why}`, enabled: false },
+      { type: 'separator' },
+    ];
+    if (info.channel && creatorKey) {
+      items.push({
+        label: `Always count “${info.channel}” as`,
+        submenu: [
+          ...choices.map((c): MenuItemConstructorOptions => ({ label: label(c), type: 'radio', checked: rule === c, click: () => this.setCreatorRule(creatorKey, c) })),
+          { type: 'separator' },
+          { label: 'Decide from each video’s content', type: 'radio', checked: !rule, click: () => this.setCreatorRule(creatorKey, null) },
+        ],
+      });
+    }
+    items.push({
+      label: `Count all of ${site.reportingHost} as`,
+      submenu: [
+        ...choices.map((c): MenuItemConstructorOptions => ({
+          label: label(c), type: 'radio', checked: domainClass.source === 'user' && domainClass.category === c,
+          click: () => this.setClassification(site.reportingHost, c),
+        })),
+        { type: 'separator' },
+        {
+          label: info.classifiable || domainClass.source !== 'user' ? 'Decide from each page’s content' : 'Use the default',
+          type: 'radio', checked: domainClass.source !== 'user', click: () => this.setClassification(site.reportingHost, null),
+        },
+      ],
+    });
+    items.push({ type: 'separator' }, { label: 'Open Screen time', click: () => w.createTab(internalUrl('screentime')) });
+    Menu.buildFromTemplate(items).popup({ window: w.win });
+  }
+
+  /** Your "always count this channel as …" rules, keyed by makeCreatorKey(). */
+  creatorRules(): Map<string, CategoryKey> {
+    const raw = this.db.getSetting<Record<string, string>>('creatorRules', {});
+    return new Map(Object.entries(raw).filter(([, v]) => (PAGE_CATEGORIES as readonly string[]).includes(v)) as [string, CategoryKey][]);
+  }
+
+  setCreatorRule(key: string, category: CategoryKey | null): void {
+    const raw = this.db.getSetting<Record<string, string>>('creatorRules', {});
+    if (category) raw[key.slice(0, 220)] = category;
+    else delete raw[key];
+    this.db.setSetting('creatorRules', raw);
+    // Re-read every open page against the new rule.
+    for (const w of this.windows) for (const t of w.tabs) this.classifyTab(t, w, 0);
+  }
+
+  /**
+   * True if a block of this site depends only on its *category*, so a page
+   * with different content (a lecture on YouTube during "block video") could
+   * be allowed. Site rules and content safety are never deferred.
+   */
+  private couldPassOnContent(site: Site, verdict: Verdict): boolean {
+    if (verdict.reason === 'safety' || verdict.reason === 'site_schedule') return false;
+    const c = this.classifier.classify(site.host);
+    if (!isContentClassifiable(c.category, c.source === 'user')) return false;
+    const snap = this.snapshot();
+    const now = new Date();
+    return (['education', 'development', 'productivity'] as CategoryKey[]).some((category) => !evaluate({ ...site, category }, snap, now).blocked);
   }
 
   snapshot(): PolicySnapshot {
@@ -226,7 +344,7 @@ export class FocusApp implements WindowHost {
       for (const t of w.tabs) {
         const wc = t.view.webContents;
         const url = wc.getURL();
-        const site = this.siteFor(url);
+        const site = this.siteFor(url, wc);
         if (!site) continue;
         const verdict = this.evaluateSite(site);
         if (verdict.blocked) {
@@ -283,7 +401,7 @@ export class FocusApp implements WindowHost {
     const w = this.focusedWindow();
     const tab = w?.activeTab();
     const url = tab?.view.webContents.getURL() ?? '';
-    const site = this.siteFor(url);
+    const site = this.siteFor(url, tab?.view.webContents);
     this.tracker.update({
       host: site?.reportingHost ?? null,
       category: site?.category ?? 'other',
@@ -412,6 +530,12 @@ export class FocusApp implements WindowHost {
     const wc = tab.view.webContents;
     const url = wc.getURL();
     if (!w.isPrivate && /^https?:/.test(url)) this.db.addHistory(url, wc.getTitle() || url, normalizeHost(url), Date.now());
+    // Single-page sites (YouTube) change video without a page load: check the new page once it has rendered.
+    if (/^https?:/.test(url)) this.classifyTab(tab, w, 1200);
+    else if (this.pendingPageCheck.has(wc.id)) {
+      wc.setAudioMuted(this.pendingPageCheck.get(wc.id)!);
+      this.pendingPageCheck.delete(wc.id);
+    }
     this.updateTracking();
     this.saveSessionSoon();
   }
@@ -419,12 +543,69 @@ export class FocusApp implements WindowHost {
   onTitle(tab: Tab, w: FocusWindow): void {
     const wc = tab.view.webContents;
     if (!w.isPrivate && /^https?:/.test(wc.getURL())) this.db.updateLatestHistoryTitle(wc.getURL(), wc.getTitle());
+    if (/^https?:/.test(wc.getURL())) this.classifyTab(tab, w, 600);
+  }
+
+  /** Schedules (debounced) a page-content check of a tab. */
+  classifyTab(tab: Tab, w: FocusWindow, delayMs: number): void {
+    const wc = tab.view.webContents;
+    const id = wc.id;
+    clearTimeout(this.pageCheckTimers.get(id));
+    this.pageCheckTimers.set(id, setTimeout(() => {
+      this.pageCheckTimers.delete(id);
+      if (!wc.isDestroyed()) void this.runPageCheck(tab, w);
+    }, delayMs));
+  }
+
+  private async runPageCheck(tab: Tab, w: FocusWindow): Promise<void> {
+    const wc = tab.view.webContents;
+    const url = wc.getURL();
+    const host = normalizeHost(url);
+    if (!host) return this.settlePending(tab, w);
+    const c = this.classifier.classify(host);
+    if (!isContentClassifiable(c.category, c.source === 'user')) {
+      this.pageVerdicts.delete(wc.id);
+      return this.settlePending(tab, w);
+    }
+    let signals: PageSignals | null = null;
+    try {
+      const r = await wc.executeJavaScriptInIsolatedWorld(1002, [{ code: PAGE_SIGNALS_SCRIPT }]) as Record<string, unknown>;
+      const s = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
+      signals = {
+        url, title: s(r?.title, 300), description: s(r?.description, 600), keywords: s(r?.keywords, 300),
+        headings: s(r?.headings, 200), channel: s(r?.channel, 100) || null, genre: s(r?.genre, 60) || null,
+      };
+    } catch { /* navigated away or not scriptable: keep the domain category */ }
+    if (wc.isDestroyed() || wc.getURL() !== url) return; // a newer check will follow
+    const verdict = signals ? classifyPage(signals, reportingHost(host), this.creatorRules()) : null;
+    this.pageVerdicts.set(wc.id, { url, verdict, channel: signals?.channel ?? null });
+    this.pageChecks++;
+    this.settlePending(tab, w);
+  }
+
+  /** After a page check: enforce, restore audio if we muted it, refresh tracking and the toolbar. */
+  private settlePending(tab: Tab, w: FocusWindow): void {
+    const wc = tab.view.webContents;
+    if (wc.isDestroyed()) return;
+    const url = wc.getURL();
+    const site = this.siteFor(url, wc);
+    const verdict = site ? this.evaluateSite(site) : null;
+    const pending = this.pendingPageCheck.get(wc.id);
+    this.pendingPageCheck.delete(wc.id);
+    if (site && verdict?.blocked) {
+      this.recordBlock(site, verdict);
+      this.showBlockedPage(wc, url, site, verdict);
+    }
+    if (pending !== undefined) wc.setAudioMuted(pending);
+    this.updateTracking();
+    w.pushState();
   }
 
   /** Local page-level classification: the RTA adult label and explicit titles. */
-  onPageLoaded(tab: Tab, _w: FocusWindow): void {
+  onPageLoaded(tab: Tab, w: FocusWindow): void {
     const wc = tab.view.webContents;
     const url = wc.getURL();
+    if (/^https?:/.test(url)) this.classifyTab(tab, w, 300);
     const site = this.siteFor(url);
     if (!site || this.settings.safety().mode === 'off') return;
     const current = this.classifier.classify(site.host);
@@ -599,6 +780,8 @@ export class FocusApp implements WindowHost {
     this.db.setOverride(host, category);
     this.classifier.setOverrides(parseOverrides(this.db.listOverrides()));
     this.policyChanged();
+    // The site may have become (or stopped being) content-classified.
+    for (const w of this.windows) for (const t of w.tabs) this.classifyTab(t, w, 0);
   }
 
   applyTrackerSettings(): void {
@@ -648,3 +831,47 @@ export class FocusApp implements WindowHost {
     this.domainList.close();
   }
 }
+
+/** Same page, ignoring the #fragment. */
+function sameDocument(a: string, b: string): boolean {
+  return a.split('#')[0] === b.split('#')[0];
+}
+
+/**
+ * Collects page-classification signals. Runs in an isolated world (the page's
+ * own scripts can't see or change it) and returns plain text only.
+ * On YouTube, which changes videos without reloading, it reads the live video
+ * title, channel and description, and trusts YouTube's category label only if
+ * that label is for the video in the address bar.
+ */
+const PAGE_SIGNALS_SCRIPT = `(() => {
+  const q = (s) => document.querySelector(s);
+  const meta = (s) => q(s)?.getAttribute('content') || '';
+  const text = (el) => (el?.textContent || '').replace(/\\s+/g, ' ').trim();
+  let title = document.title;
+  let description = meta('meta[name="description"]') || meta('meta[property="og:description"]');
+  let channel = meta('meta[name="author"]') || meta('meta[property="article:author"]') || '';
+  let genre = '';
+  if (location.hostname.endsWith('youtube.com')) {
+    const vid = new URLSearchParams(location.search).get('v');
+    const h1 = text(q('ytd-watch-metadata h1'));
+    if (h1) title = h1;
+    const live = text(q('ytd-watch-metadata ytd-channel-name a')) || text(q('#owner #channel-name a'));
+    channel = live || '';
+    const d = text(q('ytd-watch-metadata #description-inline-expander')) || text(q('#description-inline-expander'));
+    if (d) description = d;
+    const mfUrl = q('link[itemprop="url"]')?.getAttribute('href') || '';
+    const fresh = !!vid && mfUrl.includes(vid);
+    if (fresh) {
+      genre = meta('meta[itemprop="genre"]');
+      if (!channel) channel = q('span[itemprop="author"] link[itemprop="name"]')?.getAttribute('content') || '';
+    }
+    if (!vid && location.pathname.startsWith('/@')) channel = decodeURIComponent(location.pathname.slice(2).split('/')[0]);
+    if (vid && !fresh && !live) description = '';
+  }
+  return {
+    title: title.slice(0, 300), description: description.slice(0, 600),
+    keywords: meta('meta[name="keywords"]').slice(0, 300), headings: text(q('h1')).slice(0, 200),
+    channel: channel.slice(0, 100), genre: genre.slice(0, 60),
+  };
+})()`;

@@ -178,3 +178,11 @@ body { user-select: none; }
 .tab.grouped { box-shadow: inset 0 -2px 0 var(--g); }
 .tab.grouped.active { box-shadow: inset 0 -2px 0 var(--g), 0 -1px 3px rgba(0, 0, 0, 0.06); }
 .tab.group-end { margin-right: 6px; }
+
+/* Site chip: what this page counts as (click to change) */
+button.site-chip { border: none; cursor: pointer; font: inherit; font-size: 12px; }
+button.site-chip:hover { filter: brightness(0.96); }
+.site-chip .cat-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.site-chip.good .cat-dot { background: var(--good); }
+.site-chip.bad .cat-dot { background: var(--bad); }
+.site-time { color: var(--text-3); }

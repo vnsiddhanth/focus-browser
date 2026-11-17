@@ -37,6 +37,16 @@ function startServer(): Promise<{ server: Server; port: number }> {
       return res.end();
     }
     const rta = host === 'rta.test' ? '<meta name="rating" content="RTA-5042-1996-1400-1577-RTA">' : '';
+    // A mixed-content "video site" whose pages differ: a lecture and a vlog.
+    if (host === 'tube.test' && (req.url === '/lecture' || req.url === '/vlog')) {
+      const lecture = req.url === '/lecture';
+      const title = lecture ? 'Kinematics One Shot | Class 11 Physics Lecture | JEE Mains' : 'Funny Prank on My Brother | Daily Vlog';
+      const channel = lecture ? 'Physics Wallah' : 'Prank Star';
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><html><head><title>${title}</title><meta name="author" content="${channel}">
+        <meta name="description" content="${lecture ? 'Complete chapter explained with derivations and PYQs.' : 'We pranked him again, watch till the end!'}"></head>
+        <body style="font:16px system-ui;padding:40px"><h1>${title}</h1><p>${channel}</p></body></html>`);
+    }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html><html><head><title>Test page ${host}</title>${rta}</head>
       <body style="font:16px system-ui;padding:40px"><h1>Hello from ${host}</h1><p>Local test server page.</p></body></html>`);
@@ -251,6 +261,28 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
     await sleep(300);
     if (fa.db.searchHistory('private.test').length !== before) throw new Error('private visit written to history');
     pw.win.close();
+  });
+
+  await check('page content decides the category on mixed sites: lecture allowed, vlog blocked', async () => {
+    fa.classifier.recordPageSignal('tube.test', 'video'); // the site as a whole is "video"
+    const rules = [
+      fa.db.saveRule({ name: 'No video', target: { type: 'category', value: 'video' }, schedule: blockAllWeek(), enabled: true }),
+      fa.db.saveRule({ name: 'No entertainment', target: { type: 'category', value: 'entertainment' }, schedule: blockAllWeek(), enabled: true }),
+    ];
+    fa.policyChanged();
+    try {
+      await load(tab(), url('tube.test', '/lecture'));
+      await waitFor(() => fa.siteFor(tab().getURL(), tab())?.category === 'education', 8000, 'lecture classified as education');
+      await sleep(300);
+      if (isBlockedPage(tab())) throw new Error('lecture was blocked');
+      if (tab().isAudioMuted()) throw new Error('lecture left muted after the check');
+      await shot('10-page-classification');
+      await load(tab(), url('tube.test', '/vlog'));
+      await waitFor(() => isBlockedPage(tab()), 8000, 'vlog blocked after its content was checked');
+    } finally {
+      for (const id of rules) fa.db.deleteRule(id);
+      fa.policyChanged();
+    }
   });
 
   await check('real websites load and are not blocked (YouTube, Wikipedia, GitHub)', async () => {

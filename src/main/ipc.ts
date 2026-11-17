@@ -7,7 +7,7 @@ import { isValidDay, rangeFor, type RangePreset } from './engine/reports';
 import { validateSchedule } from './engine/schedule';
 import { buildReport } from './services/reportService';
 import { mark, RENDERER_MARKS } from './perf';
-import { isCategoryKey, type LimitTarget, type RuleTarget } from '../shared/model';
+import { CATEGORY_LABELS, isCategoryKey, type LimitTarget, type RuleTarget } from '../shared/model';
 import { internalUrl, isInternalUrl, NEW_TAB_URL } from './urls';
 import type { FocusWindow } from './windows';
 
@@ -72,6 +72,7 @@ export function registerIpc(fa: FocusApp): void {
   handle('tab:move', 'chrome', (a, { win }) => { const o = obj(a); win!.moveTab(int(o.id, 0, 2 ** 31), int(o.index, 0, 1000)); });
   handle('tab:menu', 'chrome', (a, { win }) => win!.showTabMenu(int(a, 0, 2 ** 31)));
   handle('group:menu', 'chrome', (a, { win }) => win!.showGroupMenu(int(a, 1, 2 ** 31)));
+  handle('site:menu', 'chrome', (_a, { win }) => fa.showSiteMenu(win!));
   handle('group:update', 'chrome', (a, { win }) => {
     const o = obj(a);
     win!.updateGroup(int(o.id, 1, 2 ** 31), {
@@ -111,10 +112,14 @@ export function registerIpc(fa: FocusApp): void {
   // time limit that applies to it. Nothing for private windows.
   handle('site:status', 'chrome', (a, { win }) => {
     if (win!.isPrivate) return null;
-    const host = normalizeHost(str(a, 8192));
+    const url = str(a, 8192);
+    const host = normalizeHost(url);
     if (!host) return null;
     const site = reportingHost(host);
-    const category = fa.classifier.classify(host).category;
+    const wc = win!.activeTab()?.view.webContents;
+    const pageWc = wc && wc.getURL() === url ? wc : undefined;
+    const category = fa.siteFor(url, pageWc)?.category ?? fa.classifier.classify(host).category;
+    const page = pageWc ? fa.pageInfo(pageWc) : null;
     const usage = fa.usage.counters(fa.tracker.active());
     let limit: { leftMs: number; period: 'day' | 'week'; label: string } | null = null;
     for (const l of fa.db.listLimits()) {
@@ -131,7 +136,7 @@ export function registerIpc(fa: FocusApp): void {
         limit = { leftMs, period: l.period, label: t.type === 'total' ? 'all browsing' : t.type === 'category' ? t.value : site };
       }
     }
-    return { host: site, category, todayMs: usage.dayByHost.get(site) ?? 0, limit };
+    return { host: site, category, categoryLabel: CATEGORY_LABELS[category], byContent: !!page?.verdict, reason: page?.verdict?.reason ?? null, todayMs: usage.dayByHost.get(site) ?? 0, limit };
   });
 
   // ---- Reports ---------------------------------------------------------------------
