@@ -39,12 +39,31 @@ On a Windows 10 or 11 PC (or VM) **without Smart App Control**:
 - [ ] Close and reopen: tabs (and tab groups) come back; settings kept.
 - [ ] Uninstall from Windows Settings → Apps.
 
-## Code signing (not done yet)
+## Code signing
 
-Unsigned builds trigger SmartScreen warnings and are blocked outright by Smart App Control. To sign:
+Unsigned builds trigger SmartScreen warnings and are blocked outright by Smart App Control. The build is wired to sign with an **SSL.com** certificate through their **eSigner** cloud service. The pipeline is ready; it needs a certificate and four repository secrets.
 
-- **Azure Trusted Signing** (cheapest; needs identity validation, which can take a few days) or an **OV/EV certificate** from a CA.
-- Add the signing configuration to `build.win` in `package.json` (`azureSignOptions` for Trusted Signing, or `certificateFile`/`certificatePassword` from CI secrets) and the secrets to the repository.
+**Why SSL.com:** Azure Artifact Signing (formerly Trusted Signing) only accepts individual developers in the US and Canada, so it isn't available from India. Microsoft's guidance for everyone else is an OV/IV certificate from a CA. Since 2023 those keys must live in secure hardware; eSigner keeps the key in SSL.com's cloud HSM, so GitHub Actions can sign without a USB token.
+
+### One-time setup (owner)
+
+1. On ssl.com, buy an **Individual Validation (IV) code signing certificate** (or OV if you have a registered business). Confirm during checkout that they validate applicants from India.
+2. Complete identity validation (government ID; possibly a video call). This usually takes a few days.
+3. **Enroll the certificate in eSigner** and subscribe to an eSigner plan with enough signatures (each release signs about 6 files: the app exe, the installer, the uninstaller and Electron's unsigned DLLs).
+4. In the eSigner enrollment, save the **TOTP secret** (the base32 string behind the QR code). It is shown only once.
+5. Add these secrets in GitHub → repository → Settings → Secrets and variables → Actions:
+   - `ES_USERNAME`: SSL.com account username
+   - `ES_PASSWORD`: SSL.com account password
+   - `ES_TOTP_SECRET`: the eSigner TOTP secret
+   - `ES_CREDENTIAL_ID`: the certificate's credential ID (optional if the account has only one certificate)
+6. Cut the next release (bump the version, push a `v*` tag). The workflow downloads CodeSignTool, signs via `scripts/sign-windows.cjs`, and the **Verify signatures** step fails the release if any exe or DLL isn't validly signed.
+
+### How it behaves
+
+- Signing runs only on `v*` tags with the secrets present; pushes and pull requests stay unsigned (and don't use eSigner quota).
+- Files that are already validly signed (Microsoft's own DLLs) are skipped.
+- The packaged-app e2e test then runs against the signed build.
+- Locally, `npm run dist` builds unsigned (no credentials).
 
 ## Updates (not done yet)
 
