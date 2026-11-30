@@ -325,6 +325,7 @@ export function registerIpc(fa: FocusApp): void {
       return 0;
     }
     const n = fa.db.deleteData(kind as 'all');
+    fa.settings.invalidate(); // "all" also deletes settings
     if (kind === 'all') await electronSession.defaultSession.clearStorageData();
     fa.usage.reload();
     fa.classifier.setOverrides(new Map());
@@ -362,6 +363,11 @@ export function registerIpc(fa: FocusApp): void {
     if (!/^https?:/.test(url) && !isInternalUrl(url)) fail('Unsupported URL');
     void event.sender.loadURL(url);
   });
+  handle('network:quality', 'chrome', (a) => {
+    const o = obj(a);
+    fa.setConnection(o.effectiveType, o.saveData);
+  });
+  handle('speed:stats', 'app', () => fa.speedStats());
   handle('perf:mark', 'app', (a) => { const name = str(a, 40); if (RENDERER_MARKS.has(name)) mark(name); });
   handle('app:info', 'app', () => ({
     version: app.getVersion(),

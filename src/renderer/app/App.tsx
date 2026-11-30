@@ -28,20 +28,18 @@ const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ defaul
 
 interface NavItem { path: string; label: string; icon: ReactNode; title: string }
 
+// Minimal navigation: what you use daily, then the browser basics, separated
+// by whitespace rather than headings. Help and Privacy live as quiet links in
+// the footer; every page is still reachable from the ⋮ menu too.
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
-    label: 'Overview',
+    label: 'Main',
     items: [
       { path: 'dashboard', label: 'Today', icon: <IconChart size={17} />, title: 'Today' },
-      { path: 'screentime', label: 'Screen time', icon: <IconClock size={17} />, title: 'Screen time' },
-    ],
-  },
-  {
-    label: 'Stay on track',
-    items: [
       { path: 'focus', label: 'Focus', icon: <IconTarget size={17} />, title: 'Focus' },
       { path: 'blocking', label: 'Blocking', icon: <IconBan size={17} />, title: 'Blocking' },
-      { path: 'safety', label: 'Content safety', icon: <IconShield size={17} />, title: 'Content safety' },
+      { path: 'safety', label: 'Safety', icon: <IconShield size={17} />, title: 'Content safety' },
+      { path: 'screentime', label: 'Reports', icon: <IconClock size={17} />, title: 'Screen time reports' },
     ],
   },
   {
@@ -54,11 +52,13 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   },
 ];
 const NAV_FOOT: NavItem[] = [
-  { path: 'help', label: 'How to use', icon: <IconHelp size={17} />, title: 'How to use' },
   { path: 'settings', label: 'Settings', icon: <IconSettings size={17} />, title: 'Settings' },
-  { path: 'privacy', label: 'Privacy & data', icon: <IconPrivacy size={17} />, title: 'Privacy & data' },
 ];
-const NAV = [...NAV_GROUPS.flatMap((g) => g.items), ...NAV_FOOT];
+const NAV_LINKS: NavItem[] = [
+  { path: 'help', label: 'Help', icon: <IconHelp size={13} />, title: 'How to use' },
+  { path: 'privacy', label: 'Privacy', icon: <IconPrivacy size={13} />, title: 'Privacy & data' },
+];
+const NAV = [...NAV_GROUPS.flatMap((g) => g.items), ...NAV_FOOT, ...NAV_LINKS];
 
 /** Live focus-session state for the sidebar badge. */
 function useFocusBadge(): string | null {
@@ -123,16 +123,20 @@ export function App() {
   return (
     <div className="shell">
       <nav className="sidebar" aria-label="Focus Browser">
-        <div className="brand"><span className="brand-mark" />Focus Browser</div>
+        <div className="brand"><span className="brand-mark" />Focus</div>
         {NAV_GROUPS.map((g) => (
-          <div key={g.label} className="nav-group">
-            <div className="nav-label">{g.label}</div>
+          <div key={g.label} className="nav-group" aria-label={g.label} role="group">
             {g.items.map((n) => <NavButton key={n.path} item={n} active={route.path === n.path} badge={n.path === 'focus' ? focusBadge : null} />)}
           </div>
         ))}
         <div className="nav-foot">
           {NAV_FOOT.map((n) => <NavButton key={n.path} item={n} active={route.path === n.path} />)}
-          <div className="sidebar-note faint"><IconPrivacy size={12} />Your data stays on this device</div>
+          <div className="nav-links">
+            {NAV_LINKS.map((n) => (
+              <button key={n.path} className={`nav-link ${route.path === n.path ? 'active' : ''}`} onClick={() => navigate(n.path)}>{n.label}</button>
+            ))}
+            <span className="faint" title="Your browsing data never leaves this computer">· On-device</span>
+          </div>
         </div>
       </nav>
       <main className="content"><Suspense fallback={<div className="faint">Loading…</div>}>{page}</Suspense></main>

@@ -186,3 +186,7 @@ button.site-chip:hover { filter: brightness(0.96); }
 .site-chip.good .cat-dot { background: var(--good); }
 .site-chip.bad .cat-dot { background: var(--bad); }
 .site-time { color: var(--text-3); }
+
+/* Minimal pass: icon-only Today/Block buttons show which page is open. */
+.icon-btn.on { color: var(--accent); background: var(--accent-soft); }
+

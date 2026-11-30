@@ -1,4 +1,4 @@
-// Runs the in-app end-to-end self-test against the built app.
+﻿// Runs the in-app end-to-end self-test against the built app.
 // Output (report + screenshots) goes to out/e2e/<timestamp>/.
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
@@ -16,10 +16,10 @@ const child = spawn(exe ?? electron, exe ? [] : ['.'], {
   env: { ...process.env, FOCUS_SELFTEST: outDir, ELECTRON_ENABLE_LOGGING: '1' },
 });
 const timer = setTimeout(() => {
-  console.error('E2E timed out after 180 s');
+  console.error('E2E timed out after 300 s');
   child.kill();
   process.exit(2);
-}, 180_000);
+}, 300_000);
 child.on('exit', (code) => {
   clearTimeout(timer);
   console.log(`\nE2E output: ${join(outDir)}`);

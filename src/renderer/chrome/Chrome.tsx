@@ -81,6 +81,16 @@ export function Chrome() {
     void invoke('chrome:overlay', o !== null);
   }, []);
 
+  // Report connection quality so Data Saver ("auto") can switch on for 2G/3G.
+  useEffect(() => {
+    const conn = (navigator as Navigator & { connection?: EventTarget & { effectiveType?: string; saveData?: boolean } }).connection;
+    if (!conn) return;
+    const report = () => void invoke('network:quality', { effectiveType: conn.effectiveType, saveData: conn.saveData }).catch(() => {});
+    report();
+    conn.addEventListener('change', report);
+    return () => conn.removeEventListener('change', report);
+  }, []);
+
   useEffect(() => {
     void invoke<WindowState>('state:get').then(setState);
     const offs = [
@@ -305,11 +315,12 @@ export function Chrome() {
         )}
 
         <div className="shortcuts">
-          <button className={`tool-btn ${pageName === 'Today' ? 'on' : ''}`} title="Today: your time, limits and what’s blocked" onClick={() => void invoke('open:page', 'dashboard')}>
-            <IconChart size={15} /><span>Today</span>
+          {/* Icon-only to keep the toolbar quiet; names via tooltip and aria-label. */}
+          <button className={`icon-btn ${pageName === 'Today' ? 'on' : ''}`} aria-label="Today" title="Today: your time, limits and what’s blocked" onClick={() => void invoke('open:page', 'dashboard')}>
+            <IconChart size={16} />
           </button>
-          <button className={`tool-btn ${pageName === 'Blocking' ? 'on' : ''}`} title="Block sites and set time limits" onClick={() => void invoke('open:page', 'blocking')}>
-            <IconBan size={15} /><span>Block</span>
+          <button className={`icon-btn ${pageName === 'Blocking' ? 'on' : ''}`} aria-label="Block" title="Block sites and set time limits" onClick={() => void invoke('open:page', 'blocking')}>
+            <IconBan size={16} />
           </button>
         </div>
         <button className={`focus-pill ${focus?.phase ?? 'idle'}`} onClick={() => void invoke('open:page', 'focus')}
@@ -318,7 +329,7 @@ export function Chrome() {
           {focus?.phase === 'running' && <span className="num">{formatClock(Math.max(0, liveRemaining))}</span>}
           {focus?.phase === 'paused' && <span>Paused</span>}
           {focus?.phase === 'break' && <span>Break</span>}
-          {(!focus || focus.phase === 'idle') && <span>Start focus</span>}
+          {(!focus || focus.phase === 'idle') && <span>Focus</span>}
         </button>
         <button className="icon-btn" aria-label="Menu" title="Menu" onClick={() => void invoke('chrome:menu')}><IconMenu /></button>
       </div>

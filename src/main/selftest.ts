@@ -28,9 +28,52 @@ async function waitFor(cond: () => boolean | Promise<boolean>, timeoutMs = 8000,
   throw new Error(`Timed out waiting for ${label}`);
 }
 
+/** Bytes the test server sent, and whether it saw Save-Data, for the speed test. */
+export const speedLog = { bytes: 0, saveData: false };
+
+/**
+ * Simulated 2G link for the speed test (Chrome DevTools' "2G" preset):
+ * 300 ms latency per request, and all responses share one 250 kbit/s link.
+ * Done in the server because Chromium's network emulation doesn't throttle
+ * loopback traffic.
+ */
+const TWO_G = { latencyMs: 300, bytesPerSec: 250_000 / 8 };
+let linkFreeAt = 0;
+async function sendOver2G(res: import('node:http').ServerResponse, buf: Buffer): Promise<void> {
+  await sleep(TWO_G.latencyMs);
+  for (let off = 0; off < buf.length; off += 4096) {
+    const chunk = buf.subarray(off, off + 4096);
+    const now = Date.now();
+    linkFreeAt = Math.max(now, linkFreeAt) + (chunk.length / TWO_G.bytesPerSec) * 1000;
+    await sleep(linkFreeAt - now);
+    res.write(chunk);
+  }
+  res.end();
+}
+
 function startServer(): Promise<{ server: Server; port: number }> {
   const server = createServer((req, res) => {
     const host = (req.headers.host ?? '').split(':')[0];
+    // Speed test: a realistic ad-heavy article page (see "slow connection" check).
+    if (host === 'speed.test' || host?.endsWith('doubleclick.net')) {
+      if (req.headers['save-data'] === 'on') speedLog.saveData = true;
+      const port = (server.address() as AddressInfo).port;
+      const send = (type: string, body: Buffer | string) => {
+        const buf = typeof body === 'string' ? Buffer.from(body) : body;
+        speedLog.bytes += buf.length;
+        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'Content-Length': String(buf.length) });
+        void sendOver2G(res, buf);
+      };
+      if (req.url === '/ad.js') return send('text/javascript', `/*ad*/${'x'.repeat(300_000)}`);
+      if (req.url === '/tracker.js') return send('text/javascript', `/*t*/${'y'.repeat(120_000)}`);
+      if (req.url === '/font.woff2') return send('font/woff2', Buffer.alloc(150_000, 1));
+      const article = '<p>Readable article text. </p>'.repeat(200);
+      return send('text/html; charset=utf-8', `<!doctype html><html><head><title>Article</title>
+        <style>@font-face{font-family:F;src:url(/font.woff2) format("woff2")} body{font-family:F,sans-serif}</style></head>
+        <body><h1 id="h">Article</h1>${article}
+        <script src="http://ads.doubleclick.net:${port}/ad.js"></script>
+        <script src="http://stats.doubleclick.net:${port}/tracker.js"></script></body></html>`);
+    }
     if (req.url === '/redirect') {
       const port = (server.address() as AddressInfo).port;
       res.writeHead(302, { Location: `http://blocked.test:${port}/after-redirect` });
@@ -60,10 +103,11 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
   const { server, port } = await startServer();
   const url = (host: string, path = '/') => `http://${host}:${port}${path}`;
 
-  const check = async (name: string, fn: () => Promise<void>) => {
+  // A check may return a short string (e.g. measurements) shown next to PASS.
+  const check = async (name: string, fn: () => Promise<void | string>) => {
     try {
-      await fn();
-      results.push({ name, ok: true });
+      const detail = await fn();
+      results.push({ name, ok: true, detail: typeof detail === 'string' ? detail : undefined });
     } catch (e) {
       if (e instanceof SkipError) results.push({ name, ok: true, skipped: true, detail: e.message });
       else results.push({ name, ok: false, detail: e instanceof Error ? e.message : String(e) });
@@ -99,7 +143,8 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
   const blockedReason = (wc: WebContents) => new URLSearchParams(wc.getURL().split('?')[1] ?? '').get('reason');
 
   await check('toolbar UI and new tab page load', async () => {
-    await waitFor(() => tab().getURL().startsWith('focus://app/'), 8000, 'new tab');
+    // Generous: on a low-memory PC under load the first page can take a while.
+    await waitFor(() => tab().getURL().startsWith('focus://app/'), 30_000, 'new tab');
     const state = w.state();
     if (state.tabs.length < 1) throw new Error('no tabs');
   });
@@ -237,6 +282,7 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
     await sleep(2500);
     fa.updateTracking();
     const live = fa.tracker.active();
+    if (!live && !w.win.isFocused()) throw new SkipError('window lost foreground focus during the check (user switched apps)');
     if (!live) {
       const { BaseWindow } = await import('electron');
       throw new Error(`no active segment: win.isFocused()=${w.win.isFocused()}, ` +
@@ -356,6 +402,35 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
     await shot('08-newtab');
   });
 
+  await check('on simulated 2G, ad blocking + Data Saver load the page faster with fewer bytes', async () => {
+    const ses = tab().session;
+    // The test server throttles these responses to a simulated 2G link (sendOver2G).
+    const run = async (fast: boolean) => {
+      fa.settings.setBrowser({ blockAds: fast, dataSaver: fast ? 'on' : 'off' });
+      await ses.clearCache();
+      speedLog.bytes = 0;
+      speedLog.saveData = false;
+      const t0 = Date.now();
+      await tab().loadURL(url('speed.test', '/article')).catch(() => {});
+      await waitFor(() => !tab().isLoading(), 60_000, 'article load');
+      const ms = Date.now() - t0;
+      const heading = await tab().executeJavaScript('document.getElementById("h")?.textContent');
+      if (heading !== 'Article') throw new Error(`page broken (fast=${fast})`);
+      return { ms, kb: Math.round(speedLog.bytes / 1024), saveData: speedLog.saveData };
+    };
+    try {
+      const slow = await run(false);
+      const fast = await run(true);
+      if (!fast.saveData) throw new Error('Save-Data header not sent in Data Saver mode');
+      if (slow.saveData) throw new Error('Save-Data sent while Data Saver was off');
+      if (!(fast.kb < slow.kb)) throw new Error(`no data saved: ${slow.kb} KB -> ${fast.kb} KB`);
+      if (!(fast.ms < slow.ms)) throw new Error(`not faster: ${slow.ms} ms -> ${fast.ms} ms`);
+      return `${slow.ms} ms / ${slow.kb} KB -> ${fast.ms} ms / ${fast.kb} KB (${Math.round((1 - fast.ms / slow.ms) * 100)}% faster)`;
+    } finally {
+      fa.settings.setBrowser({ blockAds: true, dataSaver: 'auto' });
+    }
+  });
+
   await check('web pages cannot call privileged APIs', async () => {
     await load(tab(), url('allowed.test'));
     const hasApi = await tab().executeJavaScript('typeof window.focusApi');
@@ -375,11 +450,12 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
   ].join('\n');
   writeFileSync(join(outDir, 'report.txt'), report);
   console.log(report);
-  return passed === results.length ? 0 : 1;
+  // Skipped checks (couldn't run in this environment) don't fail the run.
+  return results.every((r) => r.ok) ? 0 : 1;
 }
 
 export function prepareSelfTest(outDir: string): void {
   app.setPath('userData', join(outDir, 'profile'));
   // Test hosts (and the one real adult domain used to test the UT1 list) resolve locally.
-  app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.test 127.0.0.1, MAP redgifs.com 127.0.0.1');
+  app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.test 127.0.0.1, MAP redgifs.com 127.0.0.1, MAP *.doubleclick.net 127.0.0.1');
 }

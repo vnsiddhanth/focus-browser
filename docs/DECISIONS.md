@@ -96,3 +96,39 @@ Signals are read in an isolated world and are plain text; nothing leaves the dev
 **Enforcement.** A block that depends only on category (category schedule, focus profile, category limit) is deferred on these sites: the page loads muted, is classified, then is either allowed (audio restored) or replaced by the blocked page, typically within 1–2 s. Site rules and content safety still block before the request is sent. Time is tracked under the page's category; a category change on the same site starts a new segment without counting a new visit.
 
 **Consequences.** A distracting page on a mixed site may be visible for a moment before it's blocked. Keyword lists are English-and-Indian-exam heavy and will need tuning; corrections from the chip fix individual channels immediately.
+
+## ADR-007: Speed on slow connections: block ads and trackers, plus Data Saver (2026-11-30)
+
+**Request.** Make browsing on 2G feel like 5G.
+
+**Constraint, stated plainly.** No browser can make a 2G link (about 0.25 Mbit/s) carry data as fast as 5G (hundreds of Mbit/s). What a browser *can* do is download less, which is what makes slow connections usable.
+
+**Decision.**
+
+1. **Block ads and trackers** (on by default).
+   - Sub-resource requests to about 65 hand-picked ad and tracking hosts are cancelled before they're sent. The list is in `data/adhosts.json`; the engine is `src/main/engine/adblock.ts`.
+   - Page navigations are never blocked, so a link to an ad network's own site still opens.
+2. **Data Saver** (Automatic by default).
+   - It sends the standard `Save-Data: on` request header, so sites that honour it serve lighter pages.
+   - It skips web fonts; text falls back to system fonts.
+   - In Automatic mode it switches on when the toolbar's Network Information API reports 2G or 3G, or when the OS data saver is on.
+3. **Settings → Speed & data** shows both switches and live counts of what was skipped.
+
+**Measured** (in-app e2e test, a simulated 2G link: 250 kbit/s shared, 300 ms latency per request):
+
+| | Load time | Bytes |
+|---|---|---|
+| Ad-heavy test article, both off | 19.5 s | 569 KB |
+| Same article, both on | 0.73 s | 6 KB |
+
+This test page was built so ads, a tracker and a web font dominate its weight. Real sites will see smaller gains, depending on how much of each page is ads and trackers. **Do not quote "96% faster" as a general claim.**
+
+**Not done.** No ad-list subscription (EasyList etc.), no cosmetic filtering, and no server-side compression proxy (that would send browsing data to a server, which conflicts with PRIVACY.md).
+
+## ADR-008: Minimal UI pass (2026-11-30)
+
+- **Toolbar:** Today and Block became icon buttons (with tooltips and accessible names), and "Start focus" became "Focus".
+- **Sidebar:** section headings removed. "Screen time" became "Reports" and "Content safety" became "Safety". Help and Privacy moved to quiet footer links.
+- **Visuals:** the sidebar now blends into the page, cards have no borders, and the active item is quieter.
+- **Dashboard:** the three large quick-action cards were replaced with one primary button and two text buttons.
+- No features were removed; every page is still reachable from the sidebar and the ⋮ menu.

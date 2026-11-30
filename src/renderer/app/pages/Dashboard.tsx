@@ -115,17 +115,11 @@ export function DashboardPage() {
               <p className="hero-text">{headline(r)}</p>
               <SplitBar r={r} />
             </div>
-            <div className="hero-actions">
-              <span className="faint" style={{ fontSize: 12.5 }}>Quick actions</span>
-              <button className="action primary" onClick={() => navigate('focus')}>
-                <IconTarget size={18} /><span><strong>Start a focus session</strong><small>Block distractions for 25 min</small></span>
-              </button>
-              <button className="action" onClick={() => navigate('blocking?tab=sites')}>
-                <IconBan size={18} /><span><strong>Block a website</strong><small>Always, or on a schedule</small></span>
-              </button>
-              <button className="action" onClick={() => navigate('blocking?tab=limits')}>
-                <IconClock size={18} /><span><strong>Set a time limit</strong><small>Cap a site or category per day</small></span>
-              </button>
+            {/* Minimal: one primary action. Blocking and limits are one click away in the toolbar and sidebar. */}
+            <div className="hero-actions minimal">
+              <button className="btn primary" onClick={() => navigate('focus')}><IconTarget size={15} />Start focus</button>
+              <button className="btn ghost" onClick={() => navigate('blocking?tab=sites')}><IconBan size={15} />Block a site</button>
+              <button className="btn ghost" onClick={() => navigate('blocking?tab=limits')}><IconClock size={15} />Add a limit</button>
             </div>
           </section>
 

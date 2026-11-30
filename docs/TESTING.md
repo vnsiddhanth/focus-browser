@@ -57,4 +57,8 @@
 | 2026-11-12 | same | `npm test` with the domain-list tests | **88/88 passed** (plus 9 zone-specific tests skipped outside their zone) |
 | 2026-11-12 | same | `npm run e2e` with the UT1 database | 17/18, then 19/19: the run during active PC use couldn't take foreground focus. That check now reports SKIP with the reason instead of failing. Final run **19/19 passed**, including "UT1 list loaded and blocks a list-only adult domain" |
 | 2026-11-12 | same | `npm run perf` with the UT1 database | newtab-ready 654 / 484 ms (first / repeat); no measurable change |
+| 2026-11-30 | Electron 45.3.1, dev laptop (0.86 GB RAM free; heavy memory pressure) | `npm test` | **120/120 passed** (plus 9 zone-specific tests skipped outside their zone) |
+| 2026-11-30 | same | `npm run e2e`, before changes | 22/22 passed (one earlier run timed out at startup under memory pressure) |
+| 2026-11-30 | same | `npm run e2e` with the 2G speed test, first version | Timings invalid: Chromium's network emulation doesn't throttle loopback. Replaced with server-side throttling |
+| 2026-11-30 | same | `npm run e2e`, final | **22 passed, 1 skipped** (screen-time focus check: user switched apps), 0 failed. 2G test: 19.5 s / 569 KB → 0.73 s / 6 KB on a synthetic ad-heavy page |
 | — | — | `chromium-native` focus_unittests | Not run (never compiled) |

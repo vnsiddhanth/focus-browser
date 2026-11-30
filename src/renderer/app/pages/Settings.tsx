@@ -2,13 +2,20 @@ import { useState } from 'react';
 import type { GeneralSettings, NotificationSettings } from '../../../shared/model';
 import { errorMessage, invoke } from '../../lib/api';
 import { inputToMinute, minuteToInput } from '../../lib/format';
-import { ErrorBanner, PageHead, Toggle, useLoad } from '../components';
+import { ErrorBanner, PageHead, Toggle, useInterval, useLoad } from '../components';
 
 interface AllSettings {
   general: GeneralSettings;
   notifications: NotificationSettings;
-  browser: { blockPopups: boolean; permissions: { origin: string; permission: string; allow: boolean }[] };
+  browser: {
+    blockPopups: boolean;
+    blockAds: boolean;
+    dataSaver: 'auto' | 'on' | 'off';
+    permissions: { origin: string; permission: string; allow: boolean }[];
+  };
 }
+
+interface SpeedStats { adsBlocked: number; fontsSkipped: number; adHosts: number; slowConnection: boolean; dataSaverActive: boolean }
 
 const PERMISSION_LABELS: Record<string, string> = {
   'media:audio': 'Microphone', 'media:video': 'Camera', 'media:audio+video': 'Camera & microphone', 'media:any': 'Camera/microphone',
@@ -18,6 +25,8 @@ const PERMISSION_LABELS: Record<string, string> = {
 
 export function SettingsPage() {
   const { data, setData } = useLoad<AllSettings>('settings:get');
+  const speed = useLoad<SpeedStats>('speed:stats');
+  useInterval(() => void speed.reload(), 5000);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -77,6 +86,37 @@ export function SettingsPage() {
               ))}
             </div>
           </div>
+        </section>
+
+        <section className="card">
+          <h2 className="section">Speed &amp; data</h2>
+          <div className="setting-row">
+            <div>
+              <div>Block ads and trackers</div>
+              <div className="desc">Pages load faster and use less data by skipping {speed.data?.adHosts ?? 'known'} ad and tracking networks. Websites still work.</div>
+            </div>
+            <Toggle label="Block ads and trackers" checked={data.browser.blockAds} onChange={(v) => void save({ browser: { blockAds: v } })} />
+          </div>
+          <div className="setting-row">
+            <div>
+              <div>Data Saver {speed.data?.dataSaverActive && <span className="tag good">On now</span>}</div>
+              <div className="desc">
+                Asks sites for lighter pages and skips web fonts. “Automatic” turns it on when your connection is slow (2G or 3G).
+                {speed.data?.slowConnection ? ' Your connection looks slow right now.' : ''}
+              </div>
+            </div>
+            <select className="input" aria-label="Data Saver" value={data.browser.dataSaver}
+              onChange={(e) => void save({ browser: { dataSaver: e.target.value as 'auto' | 'on' | 'off' } })}>
+              <option value="auto">Automatic</option>
+              <option value="on">Always on</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          <p className="faint" style={{ fontSize: 12.5, margin: '8px 0 0' }}>
+            Since Focus Browser started: {speed.data?.adsBlocked.toLocaleString() ?? 0} ad and tracker requests blocked
+            {speed.data?.fontsSkipped ? `, ${speed.data.fontsSkipped.toLocaleString()} web fonts skipped` : ''}.
+            A slow connection can’t be made as fast as a fast one, but fewer downloads make pages usable much sooner.
+          </p>
         </section>
 
         <section className="card">

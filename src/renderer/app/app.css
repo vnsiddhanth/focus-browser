@@ -323,3 +323,26 @@ button.link:hover { text-decoration: underline; }
 .shortcut-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 20px; }
 .shortcut { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 kbd { font-family: var(--mono); font-size: 11.5px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--surface-2); white-space: nowrap; min-width: 120px; text-align: center; }
+
+/* ---- Minimal design pass (2026-11-30) -------------------------------------
+   Fewer lines, more whitespace: the sidebar blends into the page, cards are
+   separated by tone rather than borders, and the active item is quiet. */
+.sidebar { width: 212px; border-right: none; background: var(--bg); padding: 22px 12px 16px; }
+.brand { font-size: 15px; padding: 2px 10px 22px; }
+.nav-item { height: 34px; font-size: 13.5px; }
+.nav-item.active { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+.nav-item.active svg { color: var(--accent); }
+.nav-group { margin-bottom: 18px; }
+.nav-foot { border-top: none; padding-top: 0; }
+.nav-links { display: flex; align-items: center; gap: 4px; padding: 10px 10px 0; font-size: 12px; }
+.nav-link { border: none; background: none; padding: 0; cursor: pointer; color: var(--text-3); font-size: 12px; }
+.nav-link:hover, .nav-link.active { color: var(--text); }
+.content { padding: 40px 48px 72px; max-width: 1120px; }
+.page-head { margin-bottom: 28px; }
+.page-head h1 { font-size: 26px; font-weight: 600; }
+.card { border-color: transparent; border-radius: 14px; }
+.kpi-value { font-weight: 600; }
+.tabs-nav { border-bottom-color: transparent; }
+.hero-actions.minimal { display: flex; flex-direction: column; align-items: stretch; gap: 6px; justify-content: center; min-width: 180px; }
+.hero-actions.minimal .btn { justify-content: flex-start; }
+.nav-links .nav-link + .nav-link::before { content: '·'; margin: 0 6px 0 2px; color: var(--text-3); }

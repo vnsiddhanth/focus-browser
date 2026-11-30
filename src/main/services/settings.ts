@@ -35,15 +35,24 @@ export interface PermissionDecision {
   allow: boolean;
 }
 
+export type DataSaverMode = 'auto' | 'on' | 'off';
+
 export interface BrowserSettings {
   blockPopups: boolean;
   permissions: PermissionDecision[];
+  /** Skip requests to known ad and tracking hosts. */
+  blockAds: boolean;
+  /** auto = on only when the connection is slow (2G/3G or OS data saver). */
+  dataSaver: DataSaverMode;
 }
 
-export const DEFAULT_BROWSER: BrowserSettings = { blockPopups: true, permissions: [] };
+export const DEFAULT_BROWSER: BrowserSettings = { blockPopups: true, permissions: [], blockAds: true, dataSaver: 'auto' };
 
 /** Typed access to persisted settings, with validation of untrusted input. */
 export class Settings {
+  /** browser() is read for every network request, so it's cached in memory. */
+  private browserCache: BrowserSettings | null = null;
+
   constructor(private readonly db: FocusDb) {}
 
   general(): GeneralSettings {
@@ -56,7 +65,13 @@ export class Settings {
     return this.db.getSetting('notifications', DEFAULT_NOTIFICATIONS);
   }
   browser(): BrowserSettings {
-    return this.db.getSetting('browser', DEFAULT_BROWSER);
+    this.browserCache ??= this.db.getSetting('browser', DEFAULT_BROWSER);
+    return this.browserCache;
+  }
+
+  /** Call after data is deleted outside setBrowser (e.g. "delete everything"). */
+  invalidate(): void {
+    this.browserCache = null;
   }
 
   setGeneral(input: Partial<GeneralSettings>): GeneralSettings {
@@ -129,8 +144,11 @@ export class Settings {
         ? input.permissions.filter((p) => typeof p?.origin === 'string' && typeof p.permission === 'string')
             .map((p) => ({ origin: p.origin, permission: p.permission, allow: !!p.allow }))
         : cur.permissions,
+      blockAds: typeof input.blockAds === 'boolean' ? input.blockAds : cur.blockAds,
+      dataSaver: (['auto', 'on', 'off'] as const).includes(input.dataSaver as never) ? input.dataSaver! : cur.dataSaver,
     };
     this.db.setSetting('browser', next);
+    this.browserCache = next;
     return next;
   }
 

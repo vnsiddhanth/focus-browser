@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { SafetyMode } from '../../../shared/model';
 import { errorMessage, invoke } from '../../lib/api';
-import { IconBan, IconClock, IconShield, IconTarget } from '../../lib/icons';
+import { IconBan, IconChart, IconClock, IconShield, IconTarget } from '../../lib/icons';
 import { PRESET_SCHEDULES } from '../ScheduleEditor';
 import { BASICS } from './Help';
 
@@ -65,15 +65,15 @@ export function WelcomeSetup({ onDone }: { onDone: () => void }) {
           <div>
             <div className="welcome-kicker">Welcome to Focus Browser · Step 1 of 2</div>
             <h2>How it works</h2>
-            <p className="muted">It’s a normal web browser with three extra buttons in the toolbar:</p>
+            <p className="muted">It’s a normal web browser with three extra controls at the right of the toolbar:</p>
           </div>
           <button className="btn ghost sm" disabled={busy} onClick={() => void finish(false)}>Skip</button>
         </div>
         <div className="toolbar-demo" aria-hidden>
           <span className="demo-omni"><IconClock size={12} /> 12m today</span>
-          <span className="demo-btn">Today</span>
-          <span className="demo-btn">Block</span>
-          <span className="demo-btn focus">Start focus</span>
+          <span className="demo-btn" title="Today"><IconChart size={14} /> Today</span>
+          <span className="demo-btn" title="Block"><IconBan size={14} /> Block</span>
+          <span className="demo-btn focus"><IconTarget size={14} /> Focus</span>
         </div>
         <div className="tour-grid">
           {BASICS.map((b, i) => (

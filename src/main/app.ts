@@ -20,6 +20,7 @@ import type { CategoryKey, DownloadItem, FocusState, RuleTarget, TabGroup, Verdi
 import { CATEGORY_LABELS, GROUP_COLORS } from '../shared/model';
 import { FocusDb, localDay } from './db';
 import { DomainList } from './domainList';
+import { AdBlocker, dataSaverSkips, isSlowConnection, type AdHostData } from './engine/adblock';
 import { Classifier, classifyPageSignals, parseOverrides, type DomainDatabase } from './engine/classifier';
 import { normalizeHost, registrableDomain, reportingHost } from './engine/hosts';
 import { evaluate, usedMsForLimit, type PolicySnapshot, type Site } from './engine/policy';
@@ -43,6 +44,11 @@ export class FocusApp implements WindowHost {
   readonly db: FocusDb;
   readonly settings: Settings;
   readonly classifier: Classifier;
+  readonly adBlocker: AdBlocker;
+  /** Requests skipped this run, shown in Settings → Speed & data. */
+  readonly speed = { adsBlocked: 0, fontsSkipped: 0 };
+  /** Reported by the toolbar from the Network Information API. */
+  private slowConnection = false;
   readonly domainList: DomainList;
   readonly usage: UsageStore;
   readonly tracker: ActivityTracker;
@@ -83,6 +89,8 @@ export class FocusApp implements WindowHost {
     const listPath = join(appRoot.replace(/app\.asar$/, 'app.asar.unpacked'), 'dist', 'data', 'generated', 'domains.db');
     this.domainList = new DomainList(listPath);
     this.classifier = new Classifier(data, this.domainList.lookup);
+    const adData = JSON.parse(readFileSync(join(appRoot, 'dist', 'data', 'adhosts.json'), 'utf8')) as AdHostData;
+    this.adBlocker = new AdBlocker(adData);
     this.classifier.setOverrides(parseOverrides(this.db.listOverrides()));
     this.usage = new UsageStore(this.db);
     const g = this.settings.general();
@@ -135,6 +143,18 @@ export class FocusApp implements WindowHost {
     // every redirect hop, passes through here before it is sent.
     ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
       const isMain = details.resourceType === 'mainFrame';
+      // Speed: skip ad/tracker downloads, and web fonts in Data Saver mode.
+      if (!isMain) {
+        const b = this.settings.browser();
+        if (b.blockAds && this.adBlocker.shouldBlock(details.url, details.resourceType)) {
+          this.speed.adsBlocked++;
+          return callback({ cancel: true });
+        }
+        if (details.resourceType !== 'subFrame' && this.dataSaverActive() && dataSaverSkips(details.resourceType)) {
+          this.speed.fontsSkipped++;
+          return callback({ cancel: true });
+        }
+      }
       if (!isMain && details.resourceType !== 'subFrame') return callback({});
       const site = this.siteFor(details.url);
       if (!site) return callback({});
@@ -164,14 +184,16 @@ export class FocusApp implements WindowHost {
       callback({});
     });
 
-    ses.webRequest.onBeforeSendHeaders(
-      { urls: ['*://*.youtube.com/*', '*://youtube.com/*', '*://*.youtube-nocookie.com/*', '*://*.googlevideo.com/*'] },
-      (details, callback) => {
+    // One listener per session is allowed, so both header rules live here.
+    ses.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+      if (/^https?:\/\/([^/]+\.)?(youtube\.com|youtube-nocookie\.com|googlevideo\.com)(:\d+)?\//.test(details.url)) {
         const s = this.settings.safety();
         if (s.safeSearch && s.mode !== 'off') details.requestHeaders['YouTube-Restrict'] = s.mode === 'strict' ? 'Strict' : 'Moderate';
-        callback({ requestHeaders: details.requestHeaders });
-      },
-    );
+      }
+      // Standard "Save-Data" client hint: sites that honour it send lighter pages.
+      if (this.dataSaverActive()) details.requestHeaders['Save-Data'] = 'on';
+      callback({ requestHeaders: details.requestHeaders });
+    });
 
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       void this.decidePermission(wc, permission, details.requestingUrl, (details as { mediaTypes?: string[] }).mediaTypes)
@@ -185,6 +207,26 @@ export class FocusApp implements WindowHost {
     });
 
     ses.on('will-download', (_e, item) => this.trackDownload(item, ses === this.privateSession()));
+  }
+
+  /** Data Saver is on when set to "on", or "auto" on a slow connection. */
+  dataSaverActive(): boolean {
+    const mode = this.settings.browser().dataSaver;
+    return mode === 'on' || (mode === 'auto' && this.slowConnection);
+  }
+
+  /** From the toolbar's Network Information API reading (effectiveType, saveData). */
+  setConnection(effectiveType: unknown, saveData: unknown): void {
+    this.slowConnection = isSlowConnection(effectiveType, saveData);
+  }
+
+  speedStats() {
+    return {
+      ...this.speed,
+      adHosts: this.adBlocker.size,
+      slowConnection: this.slowConnection,
+      dataSaverActive: this.dataSaverActive(),
+    };
   }
 
   private privateSessionCache: Session | null = null;

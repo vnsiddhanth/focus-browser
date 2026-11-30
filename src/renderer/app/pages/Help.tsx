@@ -8,17 +8,17 @@ export const BASICS: { icon: ReactNode; title: string; text: ReactNode }[] = [
   {
     icon: <IconChart size={18} />,
     title: 'See where your time goes',
-    text: <>Browse as usual. Focus Browser only counts the tab you’re looking at, and skips time when you’re away. Click <b>Today</b> in the toolbar to see your day.</>,
+    text: <>Browse as usual. Focus Browser only counts the tab you’re looking at, and skips time when you’re away. Click the <b>Today</b> icon (the bar chart) in the toolbar to see your day.</>,
   },
   {
     icon: <IconBan size={18} />,
     title: 'Block distracting sites',
-    text: <>Click <b>Block</b> in the toolbar, type a site (like instagram.com) and choose when: always, during work hours, or your own times.</>,
+    text: <>Click the <b>Block</b> icon (the crossed-out circle) in the toolbar, type a site (like instagram.com) and choose when: always, during work hours, or your own times.</>,
   },
   {
     icon: <IconTarget size={18} />,
     title: 'Focus for a set time',
-    text: <>Click <b>Start focus</b>, pick 25–90 minutes and what to block. The toolbar shows a countdown until you’re done.</>,
+    text: <>Click <b>Focus</b> in the toolbar, pick 25–90 minutes and what to block. The toolbar shows a countdown until you’re done.</>,
   },
   {
     icon: <IconClock size={18} />,
@@ -31,7 +31,7 @@ const SECTIONS: { title: string; steps: ReactNode[]; link?: [string, string] }[]
   {
     title: 'Block a website or category',
     steps: [
-      <>Click <b>Block</b> in the toolbar (or <b>Blocking</b> in the sidebar).</>,
+      <>Click the <b>Block</b> icon in the toolbar (or <b>Blocking</b> in the sidebar).</>,
       <>Type a site, or pick one of the common ones. To block every social network at once, choose <b>A whole category</b>.</>,
       <>Choose when it’s blocked: <b>Always</b>, <b>During work hours</b>, <b>Evenings only</b>, <b>Weekends only</b>, or <b>Custom</b> to set each day yourself.</>,
       <>Click <b>Block</b>. The site’s card shows whether it’s blocked right now and until when. Use the switch to pause it.</>,
@@ -50,7 +50,7 @@ const SECTIONS: { title: string; steps: ReactNode[]; link?: [string, string] }[]
   {
     title: 'Run a focus session',
     steps: [
-      <>Click <b>Start focus</b> in the toolbar.</>,
+      <>Click <b>Focus</b> in the toolbar.</>,
       <>Pick how long, and what to block (a focus profile such as “Deep work”), then click <b>Start</b>.</>,
       <>Pause or end it any time. Paused time doesn’t count, and finished sessions show up on <b>Today</b>.</>,
     ],

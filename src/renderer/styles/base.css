@@ -181,3 +181,9 @@ table.table th { text-align: left; font-weight: 500; color: var(--text-3); font-
 table.table td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 table.table tr:last-child td { border-bottom: none; }
 .num { font-variant-numeric: tabular-nums; }
+
+/* Minimal design pass: lighter controls. */
+.btn { border-color: var(--border); }
+.btn.primary { box-shadow: none; }
+.input, select.input, textarea.input { border-color: var(--border); background: var(--surface); }
+table.table th { border-bottom-color: var(--border); }
