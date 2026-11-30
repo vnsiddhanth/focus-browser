@@ -44,12 +44,12 @@
     <h1>Browse with intention.</h1>
     <p class="lede">A private desktop browser that shows where your time goes online, and lets you decide which sites you use, when, and for how long.</p>
     <div class="actions">
-      <!-- Direct link to the installer file, so clicking starts the download.
-           The script below swaps in the newest release's installer if there is one. -->
-      <a class="btn" id="download" href="https://github.com/vnsiddhanth/focus-browser/releases/download/v1.0.0/Focus.Browser.Setup.1.0.0.exe" download>Download for Windows</a>
+      <!-- Direct link to the newest release's installer, so clicking starts the download.
+           The installer keeps the same file name in every release (package.json artifactName). -->
+      <a class="btn" id="download" href="https://github.com/vnsiddhanth/focus-browser/releases/latest/download/FocusBrowserSetup.exe" download>Download for Windows</a>
       <a class="btn ghost" href="#features">See features</a>
     </div>
-    <p class="note" id="dl-note">Windows 10 and 11, 64-bit · 139 MB · Free, no account needed.</p>
+    <p class="note" id="dl-note">Windows 10 and 11, 64-bit · Free, no account needed.</p>
     <p class="note" id="dl-after" hidden>Downloading… When it finishes, open <strong>Focus Browser Setup</strong> to install. It starts automatically when installation is done.</p>
   </header>
 
@@ -92,8 +92,8 @@
   </footer>
 </div>
 <script>
-  // Point the button at the newest release's installer. If GitHub's API is
-  // unreachable or rate-limited, the hard-coded v1.0.0 link above still works.
+  // Show the newest release's version and size. If GitHub's API is
+  // unreachable or rate-limited, the link above still downloads the latest installer.
   (async () => {
     const btn = document.getElementById('download');
     try {
