@@ -1,7 +1,7 @@
 {
     "name":  "focus-browser",
     "productName":  "Focus Browser",
-    "version":  "1.0.0",
+    "version":  "1.1.0",
     "description":  "A privacy-first desktop browser for focus, screen time and content safety.",
     "private":  true,
     "main":  "dist/main/index.js",

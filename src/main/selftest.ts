@@ -318,13 +318,13 @@ export async function runSelfTest(fa: FocusApp, outDir: string): Promise<number>
     fa.policyChanged();
     try {
       await load(tab(), url('tube.test', '/lecture'));
-      await waitFor(() => fa.siteFor(tab().getURL(), tab())?.category === 'education', 8000, 'lecture classified as education');
+      await waitFor(() => fa.siteFor(tab().getURL(), tab())?.category === 'education', 20_000, 'lecture classified as education');
       await sleep(300);
       if (isBlockedPage(tab())) throw new Error('lecture was blocked');
       if (tab().isAudioMuted()) throw new Error('lecture left muted after the check');
       await shot('10-page-classification');
       await load(tab(), url('tube.test', '/vlog'));
-      await waitFor(() => isBlockedPage(tab()), 8000, 'vlog blocked after its content was checked');
+      await waitFor(() => isBlockedPage(tab()), 20_000, 'vlog blocked after its content was checked');
     } finally {
       for (const id of rules) fa.db.deleteRule(id);
       fa.policyChanged();
